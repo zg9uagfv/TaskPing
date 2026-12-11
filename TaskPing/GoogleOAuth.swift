@@ -297,13 +297,23 @@ final class GoogleOAuthClient: ObservableObject {
     @Published private(set) var isSignedIn = false
     @Published private(set) var hasStoredSession = false
     @Published private(set) var status = "Not connected"
+    @Published private(set) var isLoadingTasks = false
+    @Published private var pendingAuthorizationURL: URL?
     @Published private(set) var tasks: [GoogleTasksPage.Item] = []
+    @Published private(set) var mutation = TaskMutationState()
+
+    var isWaitingForBrowser: Bool { pendingAuthorizationURL != nil }
+
+    var undoableTasks: [GoogleTasksPage.Item] {
+        mutation.undoRecords.values.sorted { $0.displayTitle < $1.displayTitle }
+    }
 
     private let keychain = RefreshTokenKeychain()
     private var callbackServer: LocalCallbackServer?
     private var currentAttempt: OAuthAttempt?
     private var accessToken: AccessToken?
     private var refreshToken: String?
+    private var hasLoadedTasks = false
 
     init() {
         hasStoredSession = (try? keychain.load()) != nil
@@ -312,10 +322,20 @@ final class GoogleOAuthClient: ObservableObject {
     }
 
     func signIn() async {
+        if let url = pendingAuthorizationURL {
+            status = NSWorkspace.shared.open(url)
+                ? "Finish signing in with Google in your browser."
+                : GoogleOAuthError.browserOpenFailed.localizedDescription
+            return
+        }
         guard let configuration = GoogleOAuthConfiguration() else {
             status = "Google OAuth client ID is not configured."
             return
         }
+        guard !isLoadingTasks else { return }
+        isLoadingTasks = true
+        defer { isLoadingTasks = false }
+        status = "Loading today's tasks…"
         do {
             if try keychain.load() != nil {
                 _ = try await validAccessToken(using: configuration)
@@ -337,12 +357,16 @@ final class GoogleOAuthClient: ObservableObject {
     }
 
     func restoreSession() async {
-        guard hasStoredSession else { return }
+        guard hasStoredSession, !hasLoadedTasks else { return }
         await signIn()
     }
 
     func refreshTasks() async {
         guard let configuration = GoogleOAuthConfiguration() else { status = "OAuth client ID is missing"; return }
+        guard !isLoadingTasks else { return }
+        isLoadingTasks = true
+        defer { isLoadingTasks = false }
+        status = "Loading today's tasks…"
         do {
             try await loadTasks(using: configuration)
         } catch GoogleOAuthError.authorizationDenied {
@@ -354,14 +378,66 @@ final class GoogleOAuthClient: ObservableObject {
         }
     }
 
+    func completeTask(_ task: GoogleTasksPage.Item) async {
+        let key = task.key
+        guard mutation.beginCompletion(for: key) else { return }
+        await write(task, key: key, status: .completed)
+    }
+
+    func undoCompletion(_ task: GoogleTasksPage.Item) async {
+        let key = task.key
+        guard mutation.beginUndo(for: key) else { return }
+        await write(task, key: key, status: .needsAction)
+    }
+
+    private func write(_ task: GoogleTasksPage.Item, key: GoogleTaskKey, status: TaskWriteStatus) async {
+        guard let configuration = GoogleOAuthConfiguration() else {
+            failWrite(key, status: status, message: "OAuth client ID is missing")
+            return
+        }
+        do {
+            try await WritebackRetry.perform {
+                let token = try await self.validAccessToken(using: configuration)
+                try await GoogleTasksWriteback.setStatus(key: key, status: status, accessToken: token)
+            } refresh: {
+                _ = try await self.refreshAccessToken(using: configuration)
+            }
+            switch status {
+            case .completed:
+                tasks.removeAll { $0.key == key }
+                mutation.completionSucceeded(task)
+                self.status = "Task completed"
+            case .needsAction:
+                if !tasks.contains(where: { $0.key == key }) { tasks.append(task) }
+                mutation.undoSucceeded(key)
+                self.status = "Completion undone"
+            }
+        } catch GoogleTasksWritebackError.unauthorized {
+            failWrite(key, status: status, message: "Authorization expired. Sign in again.")
+            isSignedIn = false
+            hasStoredSession = false
+        } catch {
+            failWrite(key, status: status, message: "Could not update task. Retry.")
+        }
+    }
+
+    private func failWrite(_ key: GoogleTaskKey, status: TaskWriteStatus, message: String) {
+        switch status {
+        case .completed: mutation.completionFailed(key)
+        case .needsAction: mutation.undoFailed(key)
+        }
+        self.status = message
+    }
+
     private func loadTasks(using configuration: GoogleOAuthConfiguration) async throws {
         let token = try await validAccessToken(using: configuration)
         do {
             tasks = try await GoogleTasksClient.todayTasks(accessToken: token)
         } catch GoogleTasksError.unauthorized {
-            let refreshed = try await validAccessToken(using: configuration)
+            let refreshed = try await refreshAccessToken(using: configuration)
             tasks = try await GoogleTasksClient.todayTasks(accessToken: refreshed)
         }
+        hasLoadedTasks = true
         status = tasks.isEmpty ? "No tasks due today" : "Today's tasks"
     }
 
@@ -374,6 +450,7 @@ final class GoogleOAuthClient: ObservableObject {
             server.close()
             if callbackServer === server { callbackServer = nil }
             currentAttempt = nil
+            pendingAuthorizationURL = nil
         }
 
         let redirectURI = URL(string: "http://127.0.0.1:\(server.port)/oauth/callback")!
@@ -391,6 +468,8 @@ final class GoogleOAuthClient: ObservableObject {
         ]
         guard let authorizationURL = authorization.url else { throw GoogleOAuthError.listenerFailed }
         guard NSWorkspace.shared.open(authorizationURL) else { throw GoogleOAuthError.browserOpenFailed }
+        pendingAuthorizationURL = authorizationURL
+        status = "Finish signing in with Google in your browser."
         let callback = try await withThrowingTaskGroup(of: URL.self) { group in
             group.addTask { try await server.receiveCallback(expectedState: attempt.state) }
             group.addTask {
@@ -401,6 +480,7 @@ final class GoogleOAuthClient: ObservableObject {
             group.cancelAll()
             return result
         }
+        pendingAuthorizationURL = nil
         guard let components = URLComponents(url: callback, resolvingAgainstBaseURL: false),
               components.queryItems?.first(where: { $0.name == "state" })?.value == attempt.state,
               components.queryItems?.first(where: { $0.name == "error" }) == nil,
@@ -423,6 +503,10 @@ final class GoogleOAuthClient: ObservableObject {
 
     private func validAccessToken(using configuration: GoogleOAuthConfiguration) async throws -> String {
         if let accessToken, accessToken.expiresAt.timeIntervalSinceNow > 60 { return accessToken.value }
+        return try await refreshAccessToken(using: configuration)
+    }
+
+    private func refreshAccessToken(using configuration: GoogleOAuthConfiguration) async throws -> String {
         let credential = try keychain.load() ?? refreshToken
         guard let credential else { throw GoogleOAuthError.authorizationDenied }
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)

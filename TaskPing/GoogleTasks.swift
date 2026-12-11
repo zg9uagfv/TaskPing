@@ -3,19 +3,33 @@ import Foundation
 struct GoogleTaskListPage: Decodable {
     struct Item: Decodable {
         let id: String
-        let title: String
     }
     let items: [Item]?
     let nextPageToken: String?
 }
 
+struct GoogleTaskKey: Hashable, Sendable {
+    let listID: String
+    let taskID: String
+}
+
 struct GoogleTasksPage: Decodable {
     struct Item: Decodable, Identifiable {
         let id: String
-        let title: String
+        let title: String?
         let status: String
         let due: String?
-        var displayTitle: String { title.isEmpty ? "Untitled task" : title }
+        var listID = ""
+
+        private enum CodingKeys: String, CodingKey {
+            case id, title, status, due
+        }
+
+        var key: GoogleTaskKey { GoogleTaskKey(listID: listID, taskID: id) }
+        var displayTitle: String {
+            let title = title ?? ""
+            return title.isEmpty ? "Untitled task" : title
+        }
     }
     let items: [Item]?
     let nextPageToken: String?
@@ -29,7 +43,7 @@ enum GoogleTasksClient {
             var components = URLComponents(string: "https://tasks.googleapis.com/tasks/v1/users/@me/lists")!
             components.queryItems = [URLQueryItem(name: "maxResults", value: "100")]
             if let listPageToken { components.queryItems?.append(URLQueryItem(name: "pageToken", value: listPageToken)) }
-            var request = URLRequest(url: components.url!)
+            var request = URLRequest(url: components.url!, cachePolicy: .reloadIgnoringLocalCacheData)
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let status = (response as? HTTPURLResponse)?.statusCode else { throw GoogleTasksError.requestFailed }
@@ -50,14 +64,18 @@ enum GoogleTasksClient {
                     URLQueryItem(name: "showHidden", value: "false")
                 ]
                 if let pageToken { components.queryItems?.append(URLQueryItem(name: "pageToken", value: pageToken)) }
-                var request = URLRequest(url: components.url!)
+                var request = URLRequest(url: components.url!, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let status = (response as? HTTPURLResponse)?.statusCode else { throw GoogleTasksError.requestFailed }
                 if status == 401 { throw GoogleTasksError.unauthorized }
                 guard status == 200 else { throw GoogleTasksError.requestFailed }
                 let page = try JSONDecoder().decode(GoogleTasksPage.self, from: data)
-                allTasks += page.items ?? []
+                allTasks += (page.items ?? []).map { item in
+                    var task = item
+                    task.listID = list.id
+                    return task
+                }
                 pageToken = page.nextPageToken
             } while pageToken != nil
         }
@@ -76,4 +94,103 @@ enum GoogleTasksClient {
 enum GoogleTasksError: Error {
     case requestFailed
     case unauthorized
+}
+
+enum TaskWriteStatus: String, Sendable {
+    case completed
+    case needsAction
+}
+
+enum GoogleTasksWritebackError: Error, Equatable {
+    case unauthorized
+    case requestFailed(Int)
+}
+
+enum GoogleTasksWriteback {
+    static func setStatus(
+        key: GoogleTaskKey,
+        status: TaskWriteStatus,
+        accessToken: String,
+        request: (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }
+    ) async throws {
+        var urlRequest = URLRequest(url: URL(string: "https://tasks.googleapis.com/tasks/v1/lists/\(key.listID)/tasks/\(key.taskID)")!)
+        urlRequest.httpMethod = "PATCH"
+        urlRequest.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = try JSONEncoder().encode(["status": status.rawValue])
+        let (_, response) = try await request(urlRequest)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+        if code == 401 { throw GoogleTasksWritebackError.unauthorized }
+        guard code == 200 else { throw GoogleTasksWritebackError.requestFailed(code) }
+    }
+}
+
+enum WritebackRetry {
+    @MainActor
+    static func perform(
+        attempt: @MainActor () async throws -> Void,
+        refresh: @MainActor () async throws -> Void
+    ) async throws {
+        do {
+            try await attempt()
+        } catch GoogleTasksWritebackError.unauthorized {
+            try await refresh()
+            try await attempt()
+        }
+    }
+}
+
+struct TaskMutationState: Sendable {
+    private(set) var inFlight: Set<GoogleTaskKey> = []
+    private(set) var undoRecords: [GoogleTaskKey: GoogleTasksPage.Item] = [:]
+    private(set) var failed: Set<GoogleTaskKey> = []
+
+    func isInFlight(_ key: GoogleTaskKey) -> Bool {
+        inFlight.contains(key)
+    }
+
+    func isFailed(_ key: GoogleTaskKey) -> Bool {
+        failed.contains(key)
+    }
+
+    func canUndo(_ key: GoogleTaskKey) -> Bool {
+        undoRecords[key] != nil
+    }
+
+    mutating func beginCompletion(for key: GoogleTaskKey) -> Bool {
+        guard !inFlight.contains(key), undoRecords[key] == nil else { return false }
+        inFlight.insert(key)
+        failed.remove(key)
+        return true
+    }
+
+    mutating func completionSucceeded(_ task: GoogleTasksPage.Item) {
+        let key = task.key
+        inFlight.remove(key)
+        failed.remove(key)
+        undoRecords[key] = task
+    }
+
+    mutating func completionFailed(_ key: GoogleTaskKey) {
+        inFlight.remove(key)
+        failed.insert(key)
+    }
+
+    mutating func beginUndo(for key: GoogleTaskKey) -> Bool {
+        guard !inFlight.contains(key), undoRecords[key] != nil else { return false }
+        inFlight.insert(key)
+        failed.remove(key)
+        return true
+    }
+
+    mutating func undoSucceeded(_ key: GoogleTaskKey) {
+        inFlight.remove(key)
+        failed.remove(key)
+        undoRecords.removeValue(forKey: key)
+    }
+
+    mutating func undoFailed(_ key: GoogleTaskKey) {
+        inFlight.remove(key)
+        failed.insert(key)
+    }
 }

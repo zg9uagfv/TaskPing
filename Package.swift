@@ -11,11 +11,16 @@ let package = Package(
         .executableTarget(
             name: "TaskPing",
             path: "TaskPing",
-            exclude: ["Resources"],
+            exclude: ["Resources", "GoogleOAuthClientSecret.example.txt"],
             resources: [
                 .copy("GoogleOAuthClientID.txt"),
                 .copy("GoogleOAuthClientSecret.txt")
             ]
+        ),
+        .testTarget(
+            name: "TaskPingTests",
+            dependencies: ["TaskPing"],
+            path: "Tests/TaskPingTests"
         )
     ]
 )

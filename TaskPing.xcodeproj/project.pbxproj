@@ -8,12 +8,15 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* GoogleOAuthClientID.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* GoogleOAuthClientID.txt */; };
 		A10000000000000000000013 /* GoogleOAuthClientSecret.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* GoogleOAuthClientSecret.txt */; };
+		A10000000000000000000015 /* TaskPingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* TaskPingTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000002 /* GoogleOAuthClientID.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = TaskPing/GoogleOAuthClientID.txt; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000014 /* GoogleOAuthClientSecret.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = TaskPing/GoogleOAuthClientSecret.txt; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000003 /* TaskPing.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TaskPing.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000016 /* TaskPingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/TaskPingTests/TaskPingTests.swift; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000017 /* TaskPingTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TaskPingTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -22,15 +25,16 @@
 
 /* Begin PBXGroup section */
 		A10000000000000000000006 = {isa = PBXGroup; children = (A10000000000000000000004 /* TaskPing */, A10000000000000000000007 /* Products */, ); sourceTree = "<group>"; };
-		A10000000000000000000007 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003 /* TaskPing.app */, ); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000007 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003 /* TaskPing.app */, A10000000000000000000017 /* TaskPingTests.xctest */, ); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A10000000000000000000008 /* TaskPing */ = {isa = PBXNativeTarget; buildConfigurationList = A10000000000000000000009; buildPhases = (A1000000000000000000000A /* Sources */, A1000000000000000000000B /* Frameworks */, A1000000000000000000000C /* Resources */, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A10000000000000000000004 /* TaskPing */, ); name = TaskPing; productName = TaskPing; productReference = A10000000000000000000003 /* TaskPing.app */; productType = "com.apple.product-type.application"; };
+		A10000000000000000000008 /* TaskPing */ = {isa = PBXNativeTarget; buildConfigurationList = A10000000000000000000009; buildPhases = (A1000000000000000000000A /* Sources */, A1000000000000000000000B /* Frameworks */, A1000000000000000000000C /* Resources */, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A10000000000000000000004 /* TaskPing */, ); name = TaskPing; productName = TaskPing; productReference = A10000000000000000000003 /* TaskPing.app */; productType = "com.apple.product-type.application"; testTargets = (A10000000000000000000018 /* TaskPingTests */, ); };
+		A10000000000000000000018 /* TaskPingTests */ = {isa = PBXNativeTarget; buildConfigurationList = A1000000000000000000001B; buildPhases = (A10000000000000000000019 /* Sources */, A1000000000000000000001A /* Frameworks */, ); buildRules = (); dependencies = (A1000000000000000000001F /* PBXTargetDependency */, ); name = TaskPingTests; productName = TaskPingTests; productReference = A10000000000000000000017 /* TaskPingTests.xctest */; productType = "com.apple.product-type.bundle.unit-test"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		A1000000000000000000000D /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720;}; buildConfigurationList = A1000000000000000000000E; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = A10000000000000000000006; productRefGroup = A10000000000000000000007 /* Products */; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000008 /* TaskPing */, ); };
+		A1000000000000000000000D /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720;}; buildConfigurationList = A1000000000000000000000E; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = A10000000000000000000006; productRefGroup = A10000000000000000000007 /* Products */; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000008 /* TaskPing */, A10000000000000000000018 /* TaskPingTests */, ); };
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -39,26 +43,39 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		A1000000000000000000000A /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000019 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* TaskPingTests.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A1000000000000000000000B /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000001A /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		A10000000000000000000005 /* Exceptions for TaskPing */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (GoogleOAuthClientID.txt, GoogleOAuthClientSecret.txt, Resources/Info.plist, Resources/TaskPing.entitlements, ); target = A10000000000000000000008 /* TaskPing */; };
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
+/* Begin PBXContainerItemProxy section */
+		A1000000000000000000001E /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1000000000000000000000D /* Project object */; proxyType = 1; remoteGlobalIDString = A10000000000000000000008; remoteInfo = TaskPing; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		A1000000000000000000001F /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A10000000000000000000008 /* TaskPing */; targetProxy = A1000000000000000000001E /* PBXContainerItemProxy */; };
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
-		A1000000000000000000000F /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_ENTITLEMENTS = TaskPing/Resources/TaskPing.entitlements; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = TaskPing/Resources/Info.plist; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.taskping.app; PRODUCT_NAME = TaskPing; SWIFT_VERSION = 6.0;}; name = Debug; };
+		A1000000000000000000000F /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_ENTITLEMENTS = TaskPing/Resources/TaskPing.entitlements; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = TaskPing/Resources/Info.plist; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.taskping.app; PRODUCT_NAME = TaskPing; SWIFT_VERSION = 6.0;}; name = Debug; };
 		A10000000000000000000010 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_ENTITLEMENTS = TaskPing/Resources/TaskPing.entitlements; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = TaskPing/Resources/Info.plist; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.taskping.app; PRODUCT_NAME = TaskPing; SWIFT_VERSION = 6.0;}; name = Release; };
 		A10000000000000000000011 /* Project Debug */ = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 6.0;}; name = Debug; };
 		A10000000000000000000012 /* Project Release */ = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 6.0;}; name = Release; };
+		A1000000000000000000001C /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.taskping.tests; PRODUCT_NAME = TaskPingTests; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TaskPing.app/Contents/MacOS/TaskPing";}; name = Debug; };
+		A1000000000000000000001D /* Release */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGNING_ALLOWED = NO; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.taskping.tests; PRODUCT_NAME = TaskPingTests; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TaskPing.app/Contents/MacOS/TaskPing";}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
 		A10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000F /* Debug */, A10000000000000000000010 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000E = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000011 /* Project Debug */, A10000000000000000000012 /* Project Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1000000000000000000001B = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000001C /* Debug */, A1000000000000000000001D /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A1000000000000000000000D /* Project object */;
