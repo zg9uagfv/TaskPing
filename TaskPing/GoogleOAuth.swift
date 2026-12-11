@@ -1,0 +1,489 @@
+import AppKit
+import CryptoKit
+import Darwin
+import Foundation
+import Security
+
+private final class ContinuationGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completed = false
+
+    func runOnce(_ action: () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !completed else { return }
+        completed = true
+        action()
+    }
+}
+
+/// Loopback HTTP server for the OAuth redirect. NWListener fails with EINVAL on
+/// some macOS builds, so the callback uses a plain BSD socket instead.
+private final class LocalCallbackServer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var listenFD: Int32 = -1
+    private var clientFD: Int32 = -1
+    let port: UInt16
+
+    init() throws {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw GoogleOAuthError.listenerFailedDetail("socket failed: \(errno)") }
+        var reuse: Int32 = 1
+        withUnsafePointer(to: &reuse) { value in
+            _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, value, socklen_t(MemoryLayout<Int32>.size))
+        }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        _ = "127.0.0.1".withCString { inet_pton(AF_INET, $0, &address.sin_addr) }
+        address.sin_port = 0
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else {
+            Darwin.close(fd)
+            throw GoogleOAuthError.listenerFailedDetail("bind failed: \(errno)")
+        }
+        guard listen(fd, 8) == 0 else {
+            Darwin.close(fd)
+            throw GoogleOAuthError.listenerFailedDetail("listen failed: \(errno)")
+        }
+        var actual = sockaddr_in()
+        actual.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let resolved = withUnsafeMutablePointer(to: &actual) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(fd, $0, &length)
+            }
+        }
+        guard resolved == 0 else {
+            Darwin.close(fd)
+            throw GoogleOAuthError.listenerFailedDetail("getsockname failed: \(errno)")
+        }
+        listenFD = fd
+        port = UInt16(bigEndian: actual.sin_port)
+    }
+
+    func receiveCallback(expectedState: String) async throws -> URL {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let gate = ContinuationGate()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let serverFD = self.lock.withLock { self.listenFD }
+                    let clientFD = accept(serverFD, nil, nil)
+                    guard clientFD >= 0 else {
+                        gate.runOnce { continuation.resume(throwing: CancellationError()) }
+                        return
+                    }
+                    self.lock.withLock { self.clientFD = clientFD }
+                    let request = Self.readRequest(clientFD)
+                    let callback = Self.parseCallback(request, expectedState: expectedState)
+                    Self.respond(clientFD)
+                    Darwin.close(clientFD)
+                    self.lock.withLock { self.clientFD = -1 }
+                    if let callback {
+                        gate.runOnce { continuation.resume(returning: callback) }
+                    } else {
+                        gate.runOnce { continuation.resume(throwing: GoogleOAuthError.invalidCallback) }
+                    }
+                }
+            }
+        } onCancel: {
+            self.close()
+        }
+    }
+
+    func close() {
+        let fds = lock.withLock { () -> (Int32, Int32) in
+            let current = (listenFD, clientFD)
+            listenFD = -1
+            clientFD = -1
+            return current
+        }
+        if fds.0 >= 0 { Darwin.close(fds.0) }
+        if fds.1 >= 0 { Darwin.close(fds.1) }
+    }
+
+    private static func readRequest(_ fd: Int32) -> String {
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        var count = 0
+        while count < buffer.count {
+            let received = buffer.withUnsafeMutableBytes { raw in
+                recv(fd, raw.baseAddress!.advanced(by: count), raw.count - count, 0)
+            }
+            if received <= 0 { break }
+            count += received
+            if let text = String(bytes: buffer[0..<count], encoding: .utf8), text.contains("\r\n\r\n") { break }
+        }
+        return String(bytes: buffer[0..<count], encoding: .utf8) ?? ""
+    }
+
+    private static func parseCallback(_ request: String, expectedState: String) -> URL? {
+        guard let firstLine = request.components(separatedBy: "\r\n").first,
+              let path = firstLine.split(separator: " ").dropFirst().first,
+              let components = URLComponents(string: "http://127.0.0.1\(path)"),
+              components.path == "/oauth/callback",
+              components.queryItems?.first(where: { $0.name == "state" })?.value == expectedState,
+              let callback = URL(string: "http://127.0.0.1\(path)") else { return nil }
+        return callback
+    }
+
+    private static func respond(_ fd: Int32) {
+        let body = "Authorization complete. You can return to TaskPing."
+        let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        _ = response.withCString { Darwin.send(fd, $0, strlen($0), 0) }
+    }
+}
+
+struct OAuthClientID: RawRepresentable, Sendable {
+    let rawValue: String
+
+    init?(rawValue: String) {
+        guard rawValue.hasSuffix(".apps.googleusercontent.com"), !rawValue.isEmpty else { return nil }
+        self.rawValue = rawValue
+    }
+}
+
+struct OAuthAttempt: Sendable {
+    let state: String
+    let verifier: String
+    let challenge: String
+
+    init() {
+        let verifier = Self.randomURLSafeString(byteCount: 32)
+        self.verifier = verifier
+        self.state = Self.randomURLSafeString(byteCount: 32)
+        self.challenge = Data(SHA256.hash(data: Data(verifier.utf8)))
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func randomURLSafeString(byteCount: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        precondition(status == errSecSuccess, "Secure random generation failed")
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+struct GoogleOAuthConfiguration: Sendable {
+    let clientID: OAuthClientID
+    let clientSecret: String
+    let scope = "https://www.googleapis.com/auth/tasks"
+
+    init?(bundle: Bundle = .main) {
+        let idFromInfo = bundle.object(forInfoDictionaryKey: "GoogleOAuthClientID") as? String
+        #if SWIFT_PACKAGE
+        let resourceBundle = Bundle.module
+        #else
+        let resourceBundle = bundle
+        #endif
+        let idValue = idFromInfo ?? Self.textResource("GoogleOAuthClientID", in: resourceBundle)
+        guard let idValue, let clientID = OAuthClientID(rawValue: idValue),
+              let secretValue = Self.textResource("GoogleOAuthClientSecret", in: resourceBundle),
+              !secretValue.isEmpty else { return nil }
+        self.clientID = clientID
+        self.clientSecret = secretValue
+    }
+
+    private static func textResource(_ name: String, in bundle: Bundle) -> String? {
+        bundle.url(forResource: name, withExtension: "txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+}
+
+enum GoogleOAuthError: Error {
+    case missingClientID
+    case listenerFailed
+    case listenerFailedDetail(String)
+    case browserOpenFailed
+    case invalidCallback
+    case authorizationDenied
+    case tokenExchangeFailed
+    case tokenEndpointRejected(Int)
+    case networkUnavailable
+}
+
+extension GoogleOAuthError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .missingClientID: "Google OAuth client ID is missing."
+        case .listenerFailed: "Could not start the local sign-in callback."
+        case .listenerFailedDetail(let detail): "Could not start the local sign-in callback (\(detail))."
+        case .browserOpenFailed: "The local callback is ready, but macOS could not open the system browser."
+        case .invalidCallback: "Google returned an invalid sign-in callback."
+        case .authorizationDenied: "Google authorization was cancelled or denied."
+        case .tokenExchangeFailed: "Could not decode Google's token response."
+        case .tokenEndpointRejected(let status): "Google token endpoint rejected the request (HTTP \(status)). Check the OAuth client and redirect URI configuration."
+        case .networkUnavailable: "Could not reach Google. Check your network and retry."
+        }
+    }
+}
+
+struct GoogleTokenResponse: Decodable, Sendable {
+    let access_token: String
+    let expires_in: Int
+    let refresh_token: String?
+    let token_type: String
+}
+
+struct AccessToken: Sendable {
+    let value: String
+    let expiresAt: Date
+}
+
+final class RefreshTokenKeychain {
+    private let service = "com.taskping.google"
+    private let account = "refresh-token"
+
+    func save(_ token: String) throws {
+        let data = Data(token.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if update == errSecItemNotFound {
+            var insert = query
+            insert[kSecValueData as String] = data
+            insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let status = SecItemAdd(insert as CFDictionary, nil)
+            guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        } else if update != errSecSuccess {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(update))
+        }
+    }
+
+    func load() throws -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func delete() throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+    }
+}
+
+@MainActor
+final class GoogleOAuthClient: ObservableObject {
+    @Published private(set) var isSignedIn = false
+    @Published private(set) var hasStoredSession = false
+    @Published private(set) var status = "Not connected"
+    @Published private(set) var tasks: [GoogleTasksPage.Item] = []
+
+    private let keychain = RefreshTokenKeychain()
+    private var callbackServer: LocalCallbackServer?
+    private var currentAttempt: OAuthAttempt?
+    private var accessToken: AccessToken?
+    private var refreshToken: String?
+
+    init() {
+        hasStoredSession = (try? keychain.load()) != nil
+        isSignedIn = hasStoredSession
+        status = hasStoredSession ? "Ready to load today's tasks" : "Not connected"
+    }
+
+    func signIn() async {
+        guard let configuration = GoogleOAuthConfiguration() else {
+            status = "Google OAuth client ID is not configured."
+            return
+        }
+        do {
+            if try keychain.load() != nil {
+                _ = try await validAccessToken(using: configuration)
+            } else {
+                try await authorize(using: configuration)
+            }
+            isSignedIn = true
+            status = "Loading today's tasks…"
+            try await loadTasks(using: configuration)
+        } catch is CancellationError {
+            status = "Sign-in cancelled"
+        } catch GoogleOAuthError.authorizationDenied {
+            isSignedIn = false
+            hasStoredSession = false
+            status = "Google authorization was cancelled or denied."
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    func restoreSession() async {
+        guard hasStoredSession else { return }
+        await signIn()
+    }
+
+    func refreshTasks() async {
+        guard let configuration = GoogleOAuthConfiguration() else { status = "OAuth client ID is missing"; return }
+        do {
+            try await loadTasks(using: configuration)
+        } catch GoogleOAuthError.authorizationDenied {
+            status = "Authorization expired. Sign in again."
+            isSignedIn = false
+            hasStoredSession = false
+        } catch {
+            status = "Tasks may be stale. Check your connection and retry."
+        }
+    }
+
+    private func loadTasks(using configuration: GoogleOAuthConfiguration) async throws {
+        let token = try await validAccessToken(using: configuration)
+        do {
+            tasks = try await GoogleTasksClient.todayTasks(accessToken: token)
+        } catch GoogleTasksError.unauthorized {
+            let refreshed = try await validAccessToken(using: configuration)
+            tasks = try await GoogleTasksClient.todayTasks(accessToken: refreshed)
+        }
+        status = tasks.isEmpty ? "No tasks due today" : "Today's tasks"
+    }
+
+    private func authorize(using configuration: GoogleOAuthConfiguration) async throws {
+        let attempt = OAuthAttempt()
+        currentAttempt = attempt
+        let server = try LocalCallbackServer()
+        callbackServer = server
+        defer {
+            server.close()
+            if callbackServer === server { callbackServer = nil }
+            currentAttempt = nil
+        }
+
+        let redirectURI = URL(string: "http://127.0.0.1:\(server.port)/oauth/callback")!
+        var authorization = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        authorization.queryItems = [
+            URLQueryItem(name: "client_id", value: configuration.clientID.rawValue),
+            URLQueryItem(name: "redirect_uri", value: redirectURI.absoluteString),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: configuration.scope),
+            URLQueryItem(name: "access_type", value: "offline"),
+            URLQueryItem(name: "prompt", value: "consent"),
+            URLQueryItem(name: "state", value: attempt.state),
+            URLQueryItem(name: "code_challenge", value: attempt.challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256")
+        ]
+        guard let authorizationURL = authorization.url else { throw GoogleOAuthError.listenerFailed }
+        guard NSWorkspace.shared.open(authorizationURL) else { throw GoogleOAuthError.browserOpenFailed }
+        let callback = try await withThrowingTaskGroup(of: URL.self) { group in
+            group.addTask { try await server.receiveCallback(expectedState: attempt.state) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(300))
+                throw CancellationError()
+            }
+            guard let result = try await group.next() else { throw GoogleOAuthError.invalidCallback }
+            group.cancelAll()
+            return result
+        }
+        guard let components = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+              components.queryItems?.first(where: { $0.name == "state" })?.value == attempt.state,
+              components.queryItems?.first(where: { $0.name == "error" }) == nil,
+              let code = components.queryItems?.first(where: { $0.name == "code" })?.value else {
+            throw GoogleOAuthError.authorizationDenied
+        }
+        let tokens = try await exchange(code: code, redirectURI: redirectURI, attempt: attempt, configuration: configuration)
+        if let refreshed = tokens.refresh_token {
+            try keychain.save(refreshed)
+            refreshToken = refreshed
+            hasStoredSession = true
+        } else if let existing = try keychain.load() {
+            refreshToken = existing
+            hasStoredSession = true
+        } else {
+            throw GoogleOAuthError.tokenExchangeFailed
+        }
+        accessToken = AccessToken(value: tokens.access_token, expiresAt: Date().addingTimeInterval(TimeInterval(tokens.expires_in)))
+    }
+
+    private func validAccessToken(using configuration: GoogleOAuthConfiguration) async throws -> String {
+        if let accessToken, accessToken.expiresAt.timeIntervalSinceNow > 60 { return accessToken.value }
+        let credential = try keychain.load() ?? refreshToken
+        guard let credential else { throw GoogleOAuthError.authorizationDenied }
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = [
+            URLQueryItem(name: "client_id", value: configuration.clientID.rawValue),
+            URLQueryItem(name: "client_secret", value: configuration.clientSecret),
+            URLQueryItem(name: "refresh_token", value: credential),
+            URLQueryItem(name: "grant_type", value: "refresh_token")
+        ]
+        request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw GoogleOAuthError.networkUnavailable
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            if (response as? HTTPURLResponse)?.statusCode == 400 || (response as? HTTPURLResponse)?.statusCode == 401 {
+                try? keychain.delete()
+                refreshToken = nil
+                isSignedIn = false
+                throw GoogleOAuthError.authorizationDenied
+            }
+            throw GoogleOAuthError.tokenEndpointRejected((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        let tokens = try JSONDecoder().decode(GoogleTokenResponse.self, from: data)
+        if let replacement = tokens.refresh_token { try keychain.save(replacement); refreshToken = replacement }
+        else { refreshToken = credential }
+        let token = AccessToken(value: tokens.access_token, expiresAt: Date().addingTimeInterval(TimeInterval(tokens.expires_in)))
+        accessToken = token
+        return token.value
+    }
+
+    private func exchange(code: String, redirectURI: URL, attempt: OAuthAttempt, configuration: GoogleOAuthConfiguration) async throws -> GoogleTokenResponse {
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = [
+            URLQueryItem(name: "client_id", value: configuration.clientID.rawValue),
+            URLQueryItem(name: "client_secret", value: configuration.clientSecret),
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "code_verifier", value: attempt.verifier),
+            URLQueryItem(name: "redirect_uri", value: redirectURI.absoluteString),
+            URLQueryItem(name: "grant_type", value: "authorization_code")
+        ]
+        request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw GoogleOAuthError.networkUnavailable
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw GoogleOAuthError.tokenEndpointRejected((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try JSONDecoder().decode(GoogleTokenResponse.self, from: data)
+    }
+}
