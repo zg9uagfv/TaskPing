@@ -4,9 +4,9 @@ TaskPing 在 macOS 菜单栏显示今天要做的 Google Tasks。用户可以直
 
 ## 登录与续期
 
-开发者一次性为应用配置 Google Cloud 项目，启用 Tasks API，配置 OAuth 同意屏幕，创建桌面应用客户端，并随应用提供客户端配置。读写任务使用 `https://www.googleapis.com/auth/tasks`。终端用户只需点击登录，在系统浏览器选择账号并授权，无需创建 Cloud 项目或填写密钥。[Google 桌面应用授权](https://developers.google.com/identity/protocols/oauth2/native-app)
+开发者一次性为应用配置 Google Cloud 项目，启用 Tasks API，配置 OAuth 同意屏幕，创建桌面应用客户端，并随应用提供客户端配置。桌面客户端的 `client_secret` 由 Google 随客户端 JSON 提供，需放在本地被忽略的资源文件 `TaskPing/GoogleOAuthClientSecret.txt` 中，不提交到仓库，也不要求终端用户填写。读写任务使用 `https://www.googleapis.com/auth/tasks`。终端用户只需点击登录，在系统浏览器选择账号并授权，无需创建 Cloud 项目或填写密钥。[Google 桌面应用授权](https://developers.google.com/identity/protocols/oauth2/native-app)
 
-每次登录时，应用用 Network 在 `127.0.0.1` 的临时端口监听回调，生成随机 state 和 PKCE verifier，用 CryptoKit 计算 S256 challenge。系统浏览器完成授权后，应用核对回调路径与 state，再用授权码、同一 redirect URI 和 verifier 换取令牌。登录结束、取消或超时后关闭监听。
+每次登录时，应用在 `127.0.0.1` 的临时端口监听回调，生成随机 state 和 PKCE verifier，用 CryptoKit 计算 S256 challenge。当前实现使用 Darwin BSD sockets：`NWListener` 在目标 macOS 版本上无法创建监听（POSIX EINVAL）。系统浏览器完成授权后，应用核对回调路径与 state，再用授权码、同一 redirect URI、verifier 和客户端密钥换取令牌。登录结束、取消或超时后关闭监听。
 
 应用请求离线访问，将刷新令牌保存在 Keychain。访问令牌过期时自动续期，保留仍有效的刷新令牌。断网时保留会话并在恢复后重试。授权被撤销时显示重新登录入口。日志不得记录授权码、verifier 或令牌。
 

@@ -6,7 +6,7 @@
 
 TaskPing 是常驻 macOS 菜单栏的 Google Tasks 提醒工具。应用使用纯原生 Swift、SwiftUI 和 AppKit，禁止引入 Electron、WebView 或第三方 SDK。
 
-**状态：产品需求已记录，工程与流程待初始化。** 仓库尚无 Xcode 工程。工具配置、检查命令与门禁启用情况见初始化文档。
+**状态：产品需求已记录，原生工程已建立并可运行（Xcode 27.2 / Swift 6，macOS 14+）；完整流程人审门禁与三阶段验收尚未全部完成。** 构建、运行与配置见 [初始化](docs/agents/setup.md)，阶段记录见 [评审记录](openspec/changes/phase1-auth-today-tasks/review.md)。
 
 ## 按需读取
 

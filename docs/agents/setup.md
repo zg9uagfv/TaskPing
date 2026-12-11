@@ -9,13 +9,13 @@
 | 项目项 | 已核实配置 |
 | --- | --- |
 | 业务目标与运行形态 | macOS 菜单栏常驻，提醒今日 Google Tasks 并同步完成状态。见 [MVP 需求](../taskping-mvp.md)。 |
-| 技术栈、版本、包管理器与目标环境 | 原生 Swift、SwiftUI、AppKit，仅用系统框架。Xcode、Swift 版本与最低 macOS 版本待建工程时确认。 |
-| 核心目录及职责、测试目录 | `docs/agents/` 维护协作流程。应用源码、测试目录与 scheme 待建工程时登记。 |
-| 构建 / 静态检查命令 | 待确认 |
-| 针对性 / 全量单测命令 | 待确认 |
-| 隔离集成 / 运行态验证命令 | 待确认 |
-| 工作区模式：共享或独立 worktree | 待确认 |
-| 可自动推送的分支规则及无部署触发证据 | 待确认；未核实前不自动推送 |
+| 技术栈、版本、包管理器与目标环境 | 原生 Swift、SwiftUI、AppKit，仅用系统框架；Xcode 27.2 (27B52)、Swift 6.4.2，部署目标 macOS 14+。同时维护 `Package.swift`（SwiftPM）与 `TaskPing.xcodeproj`。 |
+| 核心目录及职责、测试目录 | `TaskPing/` 为应用源码与资源；`TaskPing.xcodeproj/` 为 Xcode 工程；`docs/agents/` 维护协作流程；`openspec/changes/phase1-auth-today-tasks/` 保存阶段 1 change。测试目录尚未建立。 |
+| 构建 / 静态检查命令 | `swift build`；`xcodebuild -project TaskPing.xcodeproj -scheme TaskPing -configuration Debug -derivedDataPath .build-cache/build CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build`。尚未配置独立静态检查命令。 |
+| 针对性 / 全量单测命令 | 待确认：项目尚无测试目标与测试目录。 |
+| 隔离集成 / 运行态验证命令 | 手动运行态检查：打开构建出的 `TaskPing.app`，点击菜单栏清单图标 → Sign in with Google，浏览器完成授权；用 Keychain 条目 `com.taskping.google / refresh-token` 与 Google Tasks API 核对会话和今日任务。尚无自动化脚本或隔离账号。 |
+| 工作区模式：共享或独立 worktree | 共享主 worktree（`/Volumes/fx-data/Projects/TaskPing`）承载实际工程与提交，另有独立 agent worktree。 |
+| 可自动推送的分支规则及无部署触发证据 | 待确认：未核实自动推送白名单与部署触发证据。2026-12-11 对 `main` 的推送来自用户明确的一次性授权，不构成自动推送规则。 |
 
 工具版本、入口、模型路由与授权记录见下文。
 
@@ -75,7 +75,7 @@ Web、Electron、CLI 等按项目需要建立 create-verification-skill 的运�
 
 仅在适用项完成并有证据后，将根 AGENTS.md 状态改为“已初始化”，附启用记录位置。不适用项写明原因；未确认项明确阻断对应操作。
 
-- [ ] 本文真实技术栈、目录、检查命令、工作区模式与分支规则已核实。
+- [ ] 本文真实技术栈、目录、检查命令、工作区模式已核实；分支规则与自动推送白名单仍待确认。
 - [ ] 本文工具版本、安装、入口、模型 ID、授权与预算已填写，实际加载和工具调用成功。
 - [ ] 完整流程必需的多模型路由完成实跑；按适用条件建立的项目验证底座通过实跑，不适用部分记录理由。
 - [ ] 真实试点跑通规格、人审、有效 Red 或替代证据、实现、独立审查、验证、同步归档，保存记录。

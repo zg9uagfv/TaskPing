@@ -22,3 +22,18 @@
 ## Gate 3: Final Review
 
 - Status: Pending.
+
+## Post-Gate 1 Documentation Update
+
+- Date: 2026-12-11.
+- Reason: implementation and run-state evidence made several approved documents stale (no Xcode project, Network-based callback, no client secret in token requests). This update is documentation only; the `specs/` deltas were not changed.
+- Scope and new digests:
+  - `AGENTS.md`: `f1d9369a7fc55a8acd0dabcc19537962eb35f385bfa1f015796687a7baaddd52`
+  - `docs/agents/setup.md`: `00bc35f8acc69ec1aead74cc73473e14801abfdd89262ec38c46d92dc26bba37`
+  - `docs/taskping-mvp.md`: `2ede2c15d88be963243c057bf89d277cf6b4a96e755403567d8e6a061349b379`
+  - `design.md`: `7aa73fb4ee53486e21234ee26cc88955ced21d227b84e59b77749d25a9ec2ab9`
+  - `tasks.md`: `159bbc707275cf8fbfd11d89fc6124724753e26a9f8566fae997cce198eb71d3`
+- Limit: the Gate 1 approval above refers to the earlier digests. `design.md` and `tasks.md` now describe a different callback transport and secret handling; if strict gating applies, re-confirmation is required before archiving.
+- Run-state evidence, not a substitute for Gate 2/3: `swift build` and `xcodebuild ... build` exited 0. Browser authorization completed, a refresh token was stored in Keychain (`com.taskping.google / refresh-token`), and a direct check confirmed refresh (expires_in 3599) plus 7 task lists with 2 tasks due today.
+- Not verified: isolated test account, cancellation, revoked authorization, restart session recovery, automated tests, or scripted verification. Gates 2 and 3 remain pending.
+- Git: commit `2ea005d` was pushed to `main` with explicit user authorization over the SSH remote. The secret resource is gitignored; only `GoogleOAuthClientSecret.example.txt` is tracked. GitHub secret scanning initially blocked the push because the secret had been placed in `Info.plist`; the value was removed, the commit amended, and the push then succeeded.
