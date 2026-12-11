@@ -361,14 +361,16 @@ final class GoogleOAuthClient: ObservableObject {
         await signIn()
     }
 
-    func refreshTasks() async {
-        guard let configuration = GoogleOAuthConfiguration() else { status = "OAuth client ID is missing"; return }
-        guard !isLoadingTasks else { return }
+    @discardableResult
+    func refreshTasks() async -> Bool {
+        guard let configuration = GoogleOAuthConfiguration() else { status = "OAuth client ID is missing"; return false }
+        guard !isLoadingTasks else { return false }
         isLoadingTasks = true
         defer { isLoadingTasks = false }
         status = "Loading today's tasks…"
         do {
             try await loadTasks(using: configuration)
+            return true
         } catch GoogleOAuthError.authorizationDenied {
             status = "Authorization expired. Sign in again."
             isSignedIn = false
@@ -376,6 +378,7 @@ final class GoogleOAuthClient: ObservableObject {
         } catch {
             status = "Tasks may be stale. Check your connection and retry."
         }
+        return false
     }
 
     func completeTask(_ task: GoogleTasksPage.Item) async {

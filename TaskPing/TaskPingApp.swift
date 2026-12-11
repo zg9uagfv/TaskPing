@@ -2,13 +2,17 @@ import SwiftUI
 
 @main
 struct TaskPingApp: App {
-    @StateObject private var account = GoogleOAuthClient()
+    @NSApplicationDelegateAdaptor(TaskPingLifecycle.self) private var lifecycle
 
     var body: some Scene {
         MenuBarExtra("TaskPing", systemImage: "checklist") {
-            ContentView(account: account)
-                .onAppear { Task { await account.restoreSession() } }
+            ContentView(account: lifecycle.account)
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            TaskPingSettingsView()
+        }
+        .windowResizability(.contentSize)
     }
 }

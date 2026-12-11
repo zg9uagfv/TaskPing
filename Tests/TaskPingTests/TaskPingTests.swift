@@ -2,6 +2,36 @@ import Foundation
 import XCTest
 @testable import TaskPing
 
+final class PageSizeInputTests: XCTestCase {
+    func testTypingOrPastingAboveTwentyCapsTheValue() {
+        XCTAssertEqual(TaskPingPreferences.typedPageSize("15"), 15)
+        XCTAssertEqual(TaskPingPreferences.typedPageSize("200"), 20)
+        XCTAssertEqual(TaskPingPreferences.typedPageSize(String(repeating: "9", count: 40)), 20)
+        XCTAssertNil(TaskPingPreferences.typedPageSize(""))
+    }
+}
+
+@MainActor
+final class ReminderScheduleTests: XCTestCase {
+    func testOnlyLocalMorningAndEveningReminderWindowsAreActive() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+
+        func date(_ hour: Int, _ minute: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(
+                year: 2026, month: 12, day: 11, hour: hour, minute: minute
+            )))
+        }
+
+        XCTAssertNil(TaskPingReminders.slot(at: try date(8, 59), calendar: calendar))
+        XCTAssertEqual(TaskPingReminders.slot(at: try date(9, 0), calendar: calendar), try date(9, 0))
+        XCTAssertEqual(TaskPingReminders.slot(at: try date(9, 14), calendar: calendar), try date(9, 0))
+        XCTAssertNil(TaskPingReminders.slot(at: try date(9, 15), calendar: calendar))
+        XCTAssertEqual(TaskPingReminders.slot(at: try date(20, 0), calendar: calendar), try date(20, 0))
+        XCTAssertNil(TaskPingReminders.slot(at: try date(20, 15), calendar: calendar))
+    }
+}
+
 final class GoogleTasksDecodingTests: XCTestCase {
     func testDecodesTaskWithoutTitleOrListID() throws {
         let lists = try JSONDecoder().decode(
