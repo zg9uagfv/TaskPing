@@ -1,0 +1,6 @@
+# Review
+
+- Scope and status: The user reported that task details were unavailable. The shared task row now opens a read-only details view in the menu panel for notes already retrieved from Google Tasks.
+- Candidate: Working tree based on `cf7943e`. Changed blobs are `TaskPing/ContentView.swift` (`fcf0de741dc2860cdd8565e32c36612fd56a2695`), `TaskPing/GoogleTasks.swift` (`7bfe7447613ed0336517c9ab85691c63dfd64897`), and `Tests/TaskPingTests/TaskPingTests.swift` (`a98482be941041933155217127571104f4b439a6`).
+- Verification: SwiftPM and Xcode each passed 18 tests, including multiline, blank, and absent notes. Xcode result: `/private/tmp/taskping-details.xcresult`. Strict OpenSpec validation and `git diff --check` passed. The new app was launched and a task with notes showed the Details button. The README screenshots show the list and multiline details rendered from the current SwiftUI views with sample tasks. The live menu closed before the automated click, so opening and returning are still pending.
+- Approvals: The user approved the specification on December 12, 2026 (“确认，按这个方案改。”). The approved spec SHA-256 is `37f59e1a8c30c70369751c6a48dddb941b644c611d35dc23f2001a9589636502`. Formal test review ②, final review ③, and independent review remain pending. The local skill inventory does not contain `poteto-mode`.

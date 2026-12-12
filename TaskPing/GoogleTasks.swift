@@ -32,6 +32,13 @@ struct GoogleTasksPage: Decodable {
             return title.isEmpty ? "Untitled task" : title
         }
 
+        var displayNotes: String? {
+            guard let notes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return nil
+            }
+            return notes
+        }
+
         func dueGroup(on day: DateComponents) -> TaskDueGroup? {
             guard status == "needsAction", let due, due.count >= 10,
                   due[due.index(due.startIndex, offsetBy: 4)] == "-",

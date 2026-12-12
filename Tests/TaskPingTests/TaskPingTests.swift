@@ -103,6 +103,7 @@ final class GoogleTasksDecodingTests: XCTestCase {
         XCTAssertEqual(task.displayTitle, "Untitled task")
         XCTAssertEqual(task.due, "2026-12-11T00:00:00.000Z")
         XCTAssertNil(task.notes)
+        XCTAssertNil(task.displayNotes)
     }
 
     func testDecodesNotesForReminderTime() throws {
@@ -112,6 +113,18 @@ final class GoogleTasksDecodingTests: XCTestCase {
         )
 
         XCTAssertEqual(tasks.items?.first?.notes, "Schedule for 09:30")
+    }
+
+    func testDetailsPreserveNotesAndOmitBlankNotes() throws {
+        let page = try JSONDecoder().decode(GoogleTasksPage.self, from: Data(#"""
+        {"items":[
+          {"id":"with-notes","status":"needsAction","notes":"First line\n  Second line"},
+          {"id":"blank-notes","status":"needsAction","notes":" \n\t "}
+        ]}
+        """#.utf8))
+        let tasks = try XCTUnwrap(page.items)
+        XCTAssertEqual(tasks.first?.displayNotes, "First line\n  Second line")
+        XCTAssertNil(tasks.last?.displayNotes)
     }
 }
 

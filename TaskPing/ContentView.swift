@@ -7,6 +7,7 @@ private struct TaskRow: View {
     let mutation: TaskMutationState
     let complete: () -> Void
     let undo: () -> Void
+    let showDetails: () -> Void
 
     var body: some View {
         let key = task.key
@@ -45,6 +46,19 @@ private struct TaskRow: View {
                     .font(.caption)
                     .foregroundStyle(Color(nsColor: .systemOrange))
             }
+
+            if task.displayNotes != nil {
+                Button(action: showDetails) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show details for \(task.displayTitle)")
+                .help("Show task details")
+            }
         }
         .padding(.horizontal, 12)
         .frame(height: Self.height)
@@ -61,7 +75,13 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
     @State private var isExpanded = false
+    @State private var selectedTaskKey: GoogleTaskKey?
     @State private var screenHeight: CGFloat?
+
+    private var selectedTask: GoogleTasksPage.Item? {
+        guard let selectedTaskKey else { return nil }
+        return account.tasks.first { $0.key == selectedTaskKey } ?? account.mutation.undoRecords[selectedTaskKey]
+    }
 
     private var visibleScreenHeight: CGFloat {
         screenHeight ?? NSScreen.main?.visibleFrame.height ?? 720
@@ -78,7 +98,11 @@ struct ContentView: View {
             header
 
             if account.isSignedIn {
-                taskContent
+                if let task = selectedTask, let notes = task.displayNotes {
+                    taskDetails(title: task.displayTitle, notes: notes)
+                } else {
+                    taskContent
+                }
             } else {
                 signInContent
             }
@@ -93,7 +117,10 @@ struct ContentView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .onDisappear { isExpanded = false }
+        .onDisappear {
+            isExpanded = false
+            selectedTaskKey = nil
+        }
         .background {
             LinearGradient(
                 colors: [accent.opacity(colorScheme == .dark ? 0.14 : 0.08), .clear],
@@ -101,6 +128,37 @@ struct ContentView: View {
                 endPoint: .bottomTrailing
             )
             .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+
+    private func taskDetails(title: String, notes: String) -> some View {
+        let content = VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: notes)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                selectedTaskKey = nil
+            } label: {
+                Label("Back to tasks", systemImage: "chevron.left")
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+
+            ViewThatFits(in: .vertical) {
+                content.fixedSize(horizontal: false, vertical: true)
+                ScrollView { content }
+            }
+            .frame(maxHeight: min(360, max(100, visibleScreenHeight - 220)))
+            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -299,7 +357,8 @@ struct ContentView: View {
                         task: task,
                         mutation: account.mutation,
                         complete: { Task { await account.completeTask(task) } },
-                        undo: { Task { await account.undoCompletion(task) } }
+                        undo: { Task { await account.undoCompletion(task) } },
+                        showDetails: { selectedTaskKey = task.key }
                     )
                 }
             }

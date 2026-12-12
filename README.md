@@ -2,6 +2,26 @@
 
 macOS 菜单栏常驻的 Google Tasks 提醒工具。原生 Swift、SwiftUI、AppKit，无第三方 SDK。
 
+## 功能
+
+- 查看今天到期和逾期未完成的任务。菜单默认预览 5 条，展开后可滚动查看。
+- 点击任务旁的 ⓘ 查看完整标题和备注。勾选任务可同步完成状态，也可在本次会话中撤销。
+- 登录后约每分钟同步一次 Google Tasks，也可点击刷新按钮立即同步。
+- 在设置中选择声音、弹窗或两者，试听提醒，配置开机登录和展开列表的行数。
+
+## 界面
+
+以下截图使用示例任务，展示菜单栏列表和任务详情。
+
+<p>
+  <img src="docs/screenshots/task-list.png" width="320" alt="TaskPing 菜单栏列表，显示今日任务和逾期任务">
+  <img src="docs/screenshots/task-details.png" width="320" alt="TaskPing 任务详情，显示完整标题和多行备注">
+</p>
+
+## 设置提醒时间
+
+Google Tasks 的公开 API 只提供计划日期。要指定当天的提醒时间，在任务标题或备注中加入 24 小时制的 `HH:mm`，例如 `09:30 Review project notes`。标题中的有效时间优先。没有时间标记的当天任务使用本机时间 09:00 和 20:00。
+
 ## 本地运行
 
 1. 环境：macOS 14+、Xcode（Swift 6）。
