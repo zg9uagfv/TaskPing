@@ -318,7 +318,7 @@ final class GoogleOAuthClient: ObservableObject {
     init() {
         hasStoredSession = (try? keychain.load()) != nil
         isSignedIn = hasStoredSession
-        status = hasStoredSession ? "Ready to load today's tasks" : "Not connected"
+        status = hasStoredSession ? "Ready to load tasks" : "Not connected"
     }
 
     func signIn() async {
@@ -335,7 +335,7 @@ final class GoogleOAuthClient: ObservableObject {
         guard !isLoadingTasks else { return }
         isLoadingTasks = true
         defer { isLoadingTasks = false }
-        status = "Loading today's tasks…"
+        status = "Loading tasks…"
         do {
             if try keychain.load() != nil {
                 _ = try await validAccessToken(using: configuration)
@@ -343,7 +343,7 @@ final class GoogleOAuthClient: ObservableObject {
                 try await authorize(using: configuration)
             }
             isSignedIn = true
-            status = "Loading today's tasks…"
+            status = "Loading tasks…"
             try await loadTasks(using: configuration)
         } catch is CancellationError {
             status = "Sign-in cancelled"
@@ -367,7 +367,7 @@ final class GoogleOAuthClient: ObservableObject {
         guard !isLoadingTasks else { return false }
         isLoadingTasks = true
         defer { isLoadingTasks = false }
-        status = "Loading today's tasks…"
+        status = "Loading tasks…"
         do {
             try await loadTasks(using: configuration)
             return true
@@ -435,13 +435,13 @@ final class GoogleOAuthClient: ObservableObject {
     private func loadTasks(using configuration: GoogleOAuthConfiguration) async throws {
         let token = try await validAccessToken(using: configuration)
         do {
-            tasks = try await GoogleTasksClient.todayTasks(accessToken: token)
+            tasks = try await GoogleTasksClient.openTasks(accessToken: token)
         } catch GoogleTasksError.unauthorized {
             let refreshed = try await refreshAccessToken(using: configuration)
-            tasks = try await GoogleTasksClient.todayTasks(accessToken: refreshed)
+            tasks = try await GoogleTasksClient.openTasks(accessToken: refreshed)
         }
         hasLoadedTasks = true
-        status = tasks.isEmpty ? "No tasks due today" : "Today's tasks"
+        status = tasks.isEmpty ? "No tasks due today or overdue" : "Tasks are up to date"
     }
 
     private func authorize(using configuration: GoogleOAuthConfiguration) async throws {

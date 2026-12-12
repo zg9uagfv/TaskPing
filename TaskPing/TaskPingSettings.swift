@@ -82,7 +82,7 @@ struct TaskPingSettingsView: View {
                     }
                 }
 
-                Text("Reminds you about unfinished tasks at 09:00 and 20:00 local time.")
+                Text("Add a time like 09:30 to a task’s title or notes. Tasks without a time use 09:00 and 20:00.")
                     .foregroundStyle(.secondary)
 
                 Button("Test reminder", action: previewReminder)

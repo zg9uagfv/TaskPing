@@ -4,6 +4,12 @@
 
 TaskPing SHALL offer launch at login, reminder style, and an expanded-list limit in Settings.
 
+#### Scenario: Bring Settings forward from the menu bar
+
+- **WHEN** the user selects the gear while another application is in front
+- **THEN** the Settings panel appears in front of normal windows and accepts keyboard focus
+- **AND** closing and reopening Settings produces the same result
+
 #### Scenario: Change launch at login
 
 - **WHEN** the user changes launch at login

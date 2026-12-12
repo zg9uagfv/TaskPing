@@ -30,9 +30,63 @@ final class ReminderScheduleTests: XCTestCase {
         XCTAssertEqual(TaskPingReminders.slot(at: try date(20, 0), calendar: calendar), try date(20, 0))
         XCTAssertNil(TaskPingReminders.slot(at: try date(20, 15), calendar: calendar))
     }
+
+    func testEveryIncompleteTaskIsIncludedAtItsTimeOnlyOnce() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let before = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 12, hour: 9, minute: 29
+        )))
+        let due = "2026-12-12T00:00:00.000Z"
+        let taggedTitle = GoogleTasksPage.Item(
+            id: "same-id", title: "First 09:30", status: "needsAction", due: due,
+            notes: "09:00", listID: "inbox"
+        )
+        let taggedNotes = GoogleTasksPage.Item(
+            id: "same-id", title: "Second 24:00", status: "needsAction", due: due,
+            notes: "09:30", listID: "work"
+        )
+        let completed = GoogleTasksPage.Item(id: "completed", title: "Done 09:30", status: "completed", due: due)
+        let yesterday = GoogleTasksPage.Item(
+            id: "old", title: "Yesterday 09:30", status: "needsAction", due: "2026-12-11T00:00:00.000Z"
+        )
+        let fallback = GoogleTasksPage.Item(id: "fallback", title: "No time 09:30:01", status: "needsAction", due: due)
+        let tasks = [taggedTitle, taggedNotes, completed, yesterday, fallback]
+        let atTime = before.addingTimeInterval(60)
+        var schedule = TaskReminderSchedule()
+
+        XCTAssertTrue(schedule.dueTasks(tasks, at: before, includeFallback: false, calendar: calendar).tagged.isEmpty)
+        let reminders = schedule.dueTasks(tasks, at: atTime, includeFallback: false, calendar: calendar)
+        XCTAssertEqual(reminders.tagged.map(\.key), [taggedTitle.key, taggedNotes.key])
+        XCTAssertTrue(reminders.fallback.isEmpty)
+
+        let later = atTime.addingTimeInterval(60 * 60)
+        let refresh = schedule.dueTasks(tasks, at: later, includeFallback: true, calendar: calendar)
+        XCTAssertTrue(refresh.tagged.isEmpty)
+        XCTAssertEqual(refresh.fallback.map(\.key), [fallback.key])
+
+        var lateRefresh = TaskReminderSchedule()
+        XCTAssertEqual(lateRefresh.dueTasks(tasks, at: later, includeFallback: false, calendar: calendar).tagged.count, 2)
+    }
 }
 
 final class GoogleTasksDecodingTests: XCTestCase {
+    func testGroupsTodayAndOverdueIncompleteTasksByGoogleCalendarDate() throws {
+        let page = try JSONDecoder().decode(GoogleTasksPage.self, from: Data(#"""
+        {"items":[
+          {"id":"today","status":"needsAction","due":"2026-12-12T00:00:00.000Z"},
+          {"id":"overdue","status":"needsAction","due":"2026-12-11T00:00:00.000Z"},
+          {"id":"future","status":"needsAction","due":"2026-12-13T00:00:00.000Z"},
+          {"id":"complete","status":"completed","due":"2026-12-11T00:00:00.000Z"},
+          {"id":"undated","status":"needsAction"}
+        ]}
+        """#.utf8))
+        let tasks = try XCTUnwrap(page.items)
+        let day = DateComponents(year: 2026, month: 12, day: 12)
+        XCTAssertEqual(tasks.filter { $0.dueGroup(on: day) == .today }.map(\.id), ["today"])
+        XCTAssertEqual(tasks.filter { $0.dueGroup(on: day) == .overdue }.map(\.id), ["overdue"])
+    }
+
     func testDecodesTaskWithoutTitleOrListID() throws {
         let lists = try JSONDecoder().decode(
             GoogleTaskListPage.self,
@@ -48,6 +102,16 @@ final class GoogleTasksDecodingTests: XCTestCase {
         XCTAssertEqual(task.id, "task-1")
         XCTAssertEqual(task.displayTitle, "Untitled task")
         XCTAssertEqual(task.due, "2026-12-11T00:00:00.000Z")
+        XCTAssertNil(task.notes)
+    }
+
+    func testDecodesNotesForReminderTime() throws {
+        let tasks = try JSONDecoder().decode(
+            GoogleTasksPage.self,
+            from: Data(#"{"items":[{"id":"task-1","status":"needsAction","notes":"Schedule for 09:30"}]}"#.utf8)
+        )
+
+        XCTAssertEqual(tasks.items?.first?.notes, "Schedule for 09:30")
     }
 }
 

@@ -9,10 +9,5 @@ struct TaskPingApp: App {
             ContentView(account: lifecycle.account)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            TaskPingSettingsView()
-        }
-        .windowResizability(.contentSize)
     }
 }

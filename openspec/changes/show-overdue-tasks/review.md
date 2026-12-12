@@ -1,0 +1,6 @@
+# Review
+
+- Scope and status: The user explicitly requested the overdue section and launch of the updated app. The candidate adds an Overdue section and continues to check reminders only for today’s tasks. The local build is running.
+- Candidate: Working tree based on `fe55936`. Changed blobs are `TaskPing/ContentView.swift` (`8e99cf54c0600b1916cca9c99abc9dacf89e5edc`), `TaskPing/GoogleTasks.swift` (`9006b313a3b7e8d2ab2360e5bee587037735cf3d`), `TaskPing/GoogleOAuth.swift` (`520c8c36ff453935bd031f37c9738203c8467254`), `TaskPing/TaskPingReminders.swift` (`994cdc2807cf99742aa5aaaaac12aeed4d6711dd`), and `Tests/TaskPingTests/TaskPingTests.swift` (`732be06bb529b41b2587299641adc20924dbc55a`). The candidate also includes the existing work on menu settings and per-task reminder times.
+- Verification: SwiftPM and Xcode each passed 17 tests. Xcode result: `/private/tmp/taskping-overdue.xcresult`. Strict OpenSpec validation and `git diff --check` exited 0. On macOS 27.0.1, the running menu displayed the Overdue section with an incomplete task. A read-only API check also confirmed the source list with remaining future-dated work had no overdue work to display. No task was modified during verification.
+- Approvals: Formal reviews and independent review are pending. The local installation does not include the project’s `poteto-mode` skill.

@@ -19,10 +19,11 @@ struct GoogleTasksPage: Decodable {
         let title: String?
         let status: String
         let due: String?
+        var notes: String?
         var listID = ""
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, status, due
+            case id, title, status, due, notes
         }
 
         var key: GoogleTaskKey { GoogleTaskKey(listID: listID, taskID: id) }
@@ -30,13 +31,33 @@ struct GoogleTasksPage: Decodable {
             let title = title ?? ""
             return title.isEmpty ? "Untitled task" : title
         }
+
+        func dueGroup(on day: DateComponents) -> TaskDueGroup? {
+            guard status == "needsAction", let due, due.count >= 10,
+                  due[due.index(due.startIndex, offsetBy: 4)] == "-",
+                  due[due.index(due.startIndex, offsetBy: 7)] == "-",
+                  let year = Int(due.prefix(4)), let month = Int(due.dropFirst(5).prefix(2)),
+                  let dayOfMonth = Int(due.dropFirst(8).prefix(2)),
+                  (1...12).contains(month), (1...31).contains(dayOfMonth),
+                  let currentYear = day.year, let currentMonth = day.month,
+                  let currentDay = day.day else { return nil }
+            let taskDate = (year, month, dayOfMonth)
+            let currentDate = (currentYear, currentMonth, currentDay)
+            if taskDate == currentDate { return .today }
+            return taskDate < currentDate ? .overdue : nil
+        }
     }
     let items: [Item]?
     let nextPageToken: String?
 }
 
+enum TaskDueGroup {
+    case today
+    case overdue
+}
+
 enum GoogleTasksClient {
-    static func todayTasks(accessToken: String, now: Date = .now, calendar: Calendar = .current) async throws -> [GoogleTasksPage.Item] {
+    static func openTasks(accessToken: String, now: Date = .now, calendar: Calendar = .current) async throws -> [GoogleTasksPage.Item] {
         var lists: [GoogleTaskListPage.Item] = []
         var listPageToken: String?
         repeat {
@@ -80,14 +101,7 @@ enum GoogleTasksClient {
             } while pageToken != nil
         }
         let today = calendar.dateComponents([.year, .month, .day], from: now)
-        return allTasks.filter { task in
-            guard task.status == "needsAction", let due = task.due, due.count >= 10,
-                  due[due.index(due.startIndex, offsetBy: 4)] == "-",
-                  due[due.index(due.startIndex, offsetBy: 7)] == "-",
-                  let year = Int(due.prefix(4)), let month = Int(due.dropFirst(5).prefix(2)),
-                  let day = Int(due.dropFirst(8).prefix(2)) else { return false }
-            return year == today.year && month == today.month && day == today.day
-        }
+        return allTasks.filter { $0.dueGroup(on: today) != nil }
     }
 }
 

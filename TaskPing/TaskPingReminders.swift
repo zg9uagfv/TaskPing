@@ -53,12 +53,60 @@ enum TaskPingReminders {
     }
 }
 
+struct TaskReminderSchedule {
+    private struct Occurrence: Hashable {
+        let task: GoogleTaskKey
+        let minute: Int
+    }
+
+    private var currentDay: DateComponents?
+    private var delivered: Set<Occurrence> = []
+
+    mutating func dueTasks(
+        _ tasks: [GoogleTasksPage.Item],
+        at now: Date,
+        includeFallback: Bool,
+        calendar: Calendar = .current
+    ) -> (tagged: [GoogleTasksPage.Item], fallback: [GoogleTasksPage.Item]) {
+        let day = calendar.dateComponents([.year, .month, .day], from: now)
+        if currentDay != day {
+            currentDay = day
+            delivered.removeAll()
+        }
+
+        let time = calendar.dateComponents([.hour, .minute], from: now)
+        let currentMinute = (time.hour ?? 0) * 60 + (time.minute ?? 0)
+        var tagged: [GoogleTasksPage.Item] = []
+        var fallback: [GoogleTasksPage.Item] = []
+        for task in tasks where task.dueGroup(on: day) == .today {
+            if let minute = Self.taggedMinute(in: task.title) ?? Self.taggedMinute(in: task.notes) {
+                if minute <= currentMinute, delivered.insert(Occurrence(task: task.key, minute: minute)).inserted {
+                    tagged.append(task)
+                }
+            } else if includeFallback {
+                fallback.append(task)
+            }
+        }
+        return (tagged, fallback)
+    }
+
+    private static func taggedMinute(in text: String?) -> Int? {
+        guard let text,
+              let match = text.firstMatch(of: /(?:^|[^\p{L}\p{N}:])([01][0-9]|2[0-3]):([0-5][0-9])(?:$|[^\p{L}\p{N}:])/),
+              let hour = Int(match.1), let minute = Int(match.2) else { return nil }
+        return hour * 60 + minute
+    }
+}
+
 @MainActor
 final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let account = GoogleOAuthClient()
     private let defaults = UserDefaults.standard
     private let lastSlotKey = "lastReminderSlot"
     private var reminderLoop: Task<Void, Never>?
+    private var refresh: Task<Void, Never>?
+    private var lastRefreshAttempt: Date?
+    private var schedule = TaskReminderSchedule()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Bundle.main.bundleIdentifier != nil {
@@ -66,7 +114,9 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
         }
         reminderLoop = Task { @MainActor [weak self] in
             await self?.account.restoreSession()
+            self?.lastRefreshAttempt = .now
             while !Task.isCancelled {
+                self?.refreshTasksIfNeeded()
                 await self?.remindIfDue()
                 do {
                     try await Task.sleep(for: .seconds(30))
@@ -79,6 +129,7 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
 
     func applicationWillTerminate(_ notification: Notification) {
         reminderLoop?.cancel()
+        refresh?.cancel()
     }
 
     nonisolated func userNotificationCenter(
@@ -89,18 +140,38 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
     }
 
     private func remindIfDue() async {
-        guard account.isSignedIn, let slot = TaskPingReminders.slot(at: .now) else { return }
-        let stamp = slot.timeIntervalSince1970
-        guard defaults.double(forKey: lastSlotKey) != stamp,
-              await account.refreshTasks() else { return }
-
-        let count = account.tasks.count
-        if count > 0 {
-            let style = defaults.string(forKey: TaskPingPreferences.reminderStyleKey)
-                .flatMap(ReminderStyle.init(rawValue:)) ?? .sound
-            let message = count == 1 ? "1 task is due today." : "\(count) tasks are due today."
-            _ = await TaskPingReminders.deliver(style: style, message: message)
+        guard account.isSignedIn else {
+            schedule = TaskReminderSchedule()
+            return
         }
-        defaults.set(stamp, forKey: lastSlotKey)
+        let now = Date.now
+        let slot = TaskPingReminders.slot(at: now)?.timeIntervalSince1970
+        let tasks = account.tasks.filter {
+            !account.mutation.isInFlight($0.key) && !account.mutation.canUndo($0.key)
+        }
+        let due = schedule.dueTasks(tasks, at: now, includeFallback: slot != nil && slot != defaults.double(forKey: lastSlotKey))
+        if let slot, !due.fallback.isEmpty {
+            defaults.set(slot, forKey: lastSlotKey)
+        }
+        let reminders = due.tagged + due.fallback
+        guard !reminders.isEmpty else { return }
+
+        let style = defaults.string(forKey: TaskPingPreferences.reminderStyleKey)
+            .flatMap(ReminderStyle.init(rawValue:)) ?? .sound
+        _ = await TaskPingReminders.deliver(style: style, message: reminders.map(\.displayTitle).joined(separator: "\n"))
+    }
+
+    private func refreshTasksIfNeeded() {
+        let now = Date.now
+        guard account.isSignedIn, !account.isLoadingTasks, refresh == nil,
+              lastRefreshAttempt.map({ now.timeIntervalSince($0) >= 60 || now < $0 }) ?? true else { return }
+        lastRefreshAttempt = now
+        refresh = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { refresh = nil }
+            if await account.refreshTasks(), !Task.isCancelled {
+                await remindIfDue()
+            }
+        }
     }
 }

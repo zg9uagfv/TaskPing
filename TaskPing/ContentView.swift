@@ -52,9 +52,13 @@ private struct TaskRow: View {
 }
 
 struct ContentView: View {
+    private struct TaskListSection {
+        let title: LocalizedStringKey
+        let tasks: [GoogleTasksPage.Item]
+    }
+
     @ObservedObject var account: GoogleOAuthClient
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.openSettings) private var openSettings
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
     @State private var isExpanded = false
     @State private var screenHeight: CGFloat?
@@ -143,8 +147,7 @@ struct ContentView: View {
                 }
 
                 iconAction("Settings", symbol: "gearshape") {
-                    NSApplication.shared.activate()
-                    openSettings()
+                    SettingsWindow.show()
                 }
 
                 iconAction("Quit TaskPing", symbol: "power") {
@@ -156,9 +159,14 @@ struct ContentView: View {
 
     @ViewBuilder
     private var taskContent: some View {
-        let completed = account.undoableTasks
+        let today = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        let sections = [
+            TaskListSection(title: "Open", tasks: account.tasks.filter { $0.dueGroup(on: today) == .today }),
+            TaskListSection(title: "Overdue", tasks: account.tasks.filter { $0.dueGroup(on: today) == .overdue }),
+            TaskListSection(title: "Completed", tasks: account.undoableTasks)
+        ].filter { !$0.tasks.isEmpty }
 
-        if account.tasks.isEmpty && completed.isEmpty {
+        if sections.isEmpty {
             HStack(spacing: 12) {
                 if account.isLoadingTasks {
                     ProgressView()
@@ -181,9 +189,9 @@ struct ContentView: View {
             .padding(13)
             .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
         } else {
-            taskList(completed: completed)
+            taskList(sections: sections)
 
-            if account.status != "Today's tasks" {
+            if account.status != "Tasks are up to date" {
                 Text(account.status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -192,30 +200,27 @@ struct ContentView: View {
         }
     }
 
-    private func taskList(completed: [GoogleTasksPage.Item]) -> some View {
-        let tasks = account.tasks
-        let total = tasks.count + completed.count
+    private func taskList(sections: [TaskListSection]) -> some View {
+        let total = sections.reduce(0) { $0 + $1.tasks.count }
         let previewLimit = TaskPingPreferences.previewCount
-        let previewTasks = tasks.prefix(previewLimit)
-        let previewCompleted = completed.prefix(previewLimit - previewTasks.count)
 
         return VStack(spacing: 6) {
             if isExpanded && total > previewLimit {
                 let pageSize = TaskPingPreferences.pageSize(pageSize)
                 let screenLimit = max(80, visibleScreenHeight - 170)
-                let sectionsInPage = tasks.isEmpty || tasks.count >= pageSize ? 1 : 2
+                let sectionsInPage = visibleSections(sections, limit: pageSize).count
                 let pageHeight = CGFloat(pageSize) * TaskRow.height
                     + CGFloat(pageSize - sectionsInPage)
                     + CGFloat(sectionsInPage) * 22
-                    + (sectionsInPage == 2 ? 14 : 0)
+                    + CGFloat(sectionsInPage - 1) * 14
                 let listHeight = total > pageSize ? min(screenLimit, pageHeight) : screenLimit
                 ViewThatFits(in: .vertical) {
-                    taskSections(tasks: tasks[...], completed: completed[...])
+                    taskSections(sections, limit: total)
                         .fixedSize(horizontal: false, vertical: true)
 
                     ScrollViewReader { scroll in
                         ScrollView {
-                            taskSections(tasks: tasks[...], completed: completed[...])
+                            taskSections(sections, limit: total)
                                 .id("taskListTop")
                         }
                         .onAppear {
@@ -228,7 +233,7 @@ struct ContentView: View {
                 }
                 .frame(maxHeight: listHeight)
             } else {
-                taskSections(tasks: previewTasks, completed: previewCompleted)
+                taskSections(sections, limit: previewLimit)
             }
 
             if total > previewLimit {
@@ -242,16 +247,24 @@ struct ContentView: View {
         }
     }
 
-    private func taskSections(
-        tasks: ArraySlice<GoogleTasksPage.Item>,
-        completed: ArraySlice<GoogleTasksPage.Item>
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !tasks.isEmpty {
-                taskSection("Open", tasks: tasks, total: account.tasks.count)
-            }
-            if !completed.isEmpty {
-                taskSection("Completed", tasks: completed, total: account.mutation.undoRecords.count)
+    private func visibleSections(
+        _ sections: [TaskListSection], limit: Int
+    ) -> [(section: TaskListSection, rows: ArraySlice<GoogleTasksPage.Item>)] {
+        var remaining = limit
+        return sections.compactMap { section in
+            guard remaining > 0 else { return nil }
+            let rows = section.tasks.prefix(remaining)
+            remaining -= rows.count
+            return (section, rows)
+        }
+    }
+
+    private func taskSections(_ sections: [TaskListSection], limit: Int) -> some View {
+        let visible = visibleSections(sections, limit: limit)
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(visible.indices, id: \.self) { index in
+                let entry = visible[index]
+                taskSection(entry.section.title, tasks: entry.rows, total: entry.section.tasks.count)
             }
         }
     }
