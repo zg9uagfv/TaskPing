@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TaskPing",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "TaskPing", targets: ["TaskPing"])
@@ -14,7 +15,8 @@ let package = Package(
             exclude: ["Resources", "GoogleOAuthClientSecret.example.txt"],
             resources: [
                 .copy("GoogleOAuthClientID.txt"),
-                .copy("GoogleOAuthClientSecret.txt")
+                .copy("GoogleOAuthClientSecret.txt"),
+                .process("zh-Hans.lproj")
             ]
         ),
         .testTarget(

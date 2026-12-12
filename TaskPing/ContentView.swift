@@ -3,6 +3,7 @@ import SwiftUI
 private struct TaskRow: View {
     static let height: CGFloat = 48
 
+    @Environment(\.taskPingLanguage) private var language
     let task: GoogleTasksPage.Item
     let mutation: TaskMutationState
     let complete: () -> Void
@@ -14,6 +15,7 @@ private struct TaskRow: View {
         let isComplete = mutation.canUndo(key)
         let isInFlight = mutation.isInFlight(key)
         let didFail = mutation.isFailed(key)
+        let title = task.displayTitle(in: language)
 
         HStack(spacing: 10) {
             Toggle(isOn: Binding(
@@ -26,23 +28,23 @@ private struct TaskRow: View {
                     }
                 }
             )) {
-                Text(task.displayTitle)
+                Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(isComplete ? .secondary : .primary)
                     .lineLimit(2)
             }
             .toggleStyle(.checkbox)
             .disabled(isInFlight)
-            .accessibilityHint(didFail ? "Toggle again to retry the last change." : "")
+            .accessibilityHint(didFail ? language.text("Toggle again to retry the last change.") : "")
 
             Spacer(minLength: 0)
 
             if isInFlight {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel("Updating task")
+                    .accessibilityLabel(language.text("Updating task"))
             } else if didFail {
-                Label("Retry", systemImage: "exclamationmark.circle")
+                Label(language.text("Retry"), systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(Color(nsColor: .systemOrange))
             }
@@ -56,8 +58,8 @@ private struct TaskRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show details for \(task.displayTitle)")
-                .help("Show task details")
+                .accessibilityLabel(language.text("Show details for %@", title))
+                .help(language.text("Show task details"))
             }
         }
         .padding(.horizontal, 12)
@@ -67,7 +69,7 @@ private struct TaskRow: View {
 
 struct ContentView: View {
     private struct TaskListSection {
-        let title: LocalizedStringKey
+        let title: String
         let tasks: [GoogleTasksPage.Item]
     }
 
@@ -75,6 +77,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
     @AppStorage(TaskPingPreferences.themeKey) private var theme = TaskPingTheme.system
+    @AppStorage(TaskPingLanguage.preferenceKey) private var language = TaskPingLanguage.english
     @State private var isExpanded = false
     @State private var selectedTaskKey: GoogleTaskKey?
     @State private var screenHeight: CGFloat?
@@ -97,7 +100,7 @@ struct ContentView: View {
 
             if account.isSignedIn {
                 if let task = selectedTask, let notes = task.displayNotes {
-                    taskDetails(title: task.displayTitle, notes: notes)
+                    taskDetails(title: task.displayTitle(in: language), notes: notes)
                 } else {
                     taskContent
                 }
@@ -130,6 +133,8 @@ struct ContentView: View {
         .preferredColorScheme(theme.preferredColorScheme)
         // A menu-bar window can retain the system appearance after a theme switch.
         .environment(\.colorScheme, effectiveColorScheme)
+        .environment(\.taskPingLanguage, language)
+        .environment(\.locale, language.locale)
     }
 
     private func taskDetails(title: String, notes: String) -> some View {
@@ -149,7 +154,7 @@ struct ContentView: View {
             Button {
                 selectedTaskKey = nil
             } label: {
-                Label("Back to tasks", systemImage: "chevron.left")
+                Label(language.text("Back to tasks"), systemImage: "chevron.left")
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
@@ -180,12 +185,12 @@ struct ContentView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(account.isSignedIn ? "Todo" : "TaskPing")
+                Text(account.isSignedIn ? language.text("Todo") : "TaskPing")
                     .font(.system(size: 23, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
 
                 if account.isSignedIn {
-                    Text(.now, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                    Text(.now, format: .dateTime.weekday(.wide).month(.abbreviated).day().locale(language.locale))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -195,18 +200,18 @@ struct ContentView: View {
 
             HStack(spacing: 2) {
                 if account.isSignedIn {
-                    iconAction("Refresh tasks", symbol: "arrow.clockwise") {
+                    iconAction(language.text("Refresh tasks"), symbol: "arrow.clockwise") {
                         Task { await account.refreshTasks() }
                     }
                     .disabled(account.isLoadingTasks)
                     .opacity(account.isLoadingTasks ? 0.45 : 1)
                 }
 
-                iconAction("Settings", symbol: "gearshape") {
+                iconAction(language.text("Settings"), symbol: "gearshape") {
                     SettingsWindow.show()
                 }
 
-                iconAction("Quit TaskPing", symbol: "power") {
+                iconAction(language.text("Quit TaskPing"), symbol: "power") {
                     NSApplication.shared.terminate(nil)
                 }
             }
@@ -217,9 +222,9 @@ struct ContentView: View {
     private var taskContent: some View {
         let today = Calendar.current.dateComponents([.year, .month, .day], from: .now)
         let sections = [
-            TaskListSection(title: "Open", tasks: account.tasks.filter { $0.dueGroup(on: today) == .today }),
-            TaskListSection(title: "Overdue", tasks: account.tasks.filter { $0.dueGroup(on: today) == .overdue }),
-            TaskListSection(title: "Completed", tasks: account.undoableTasks)
+            TaskListSection(title: language.text("Open"), tasks: account.tasks.filter { $0.dueGroup(on: today) == .today }),
+            TaskListSection(title: language.text("Overdue"), tasks: account.tasks.filter { $0.dueGroup(on: today) == .overdue }),
+            TaskListSection(title: language.text("Completed"), tasks: account.undoableTasks)
         ].filter { !$0.tasks.isEmpty }
 
         if sections.isEmpty {
@@ -236,7 +241,7 @@ struct ContentView: View {
                         .frame(width: 24)
                         .accessibilityHidden(true)
                 }
-                Text(account.status)
+                Text(account.status.text(in: language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -247,8 +252,10 @@ struct ContentView: View {
         } else {
             taskList(sections: sections)
 
-            if account.status != "Tasks are up to date" {
-                Text(account.status)
+            switch account.status {
+            case .upToDate: EmptyView()
+            default:
+                Text(account.status.text(in: language))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -294,7 +301,9 @@ struct ContentView: View {
 
             if total > previewLimit {
                 iconAction(
-                    isExpanded ? "Show fewer tasks" : "Show \(total - previewLimit) more tasks",
+                    isExpanded
+                        ? language.text("Show fewer tasks")
+                        : language.text("Show %lld more tasks", total - previewLimit),
                     symbol: isExpanded ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill"
                 ) {
                     isExpanded.toggle()
@@ -326,7 +335,7 @@ struct ContentView: View {
     }
 
     private func taskSection(
-        _ title: LocalizedStringKey,
+        _ title: String,
         tasks: ArraySlice<GoogleTasksPage.Item>,
         total: Int
     ) -> some View {
@@ -341,7 +350,7 @@ struct ContentView: View {
                 Text(total, format: .number)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel(Text("\(total) tasks"))
+                    .accessibilityLabel(language.text(total == 1 ? "%lld task" : "%lld tasks", total))
             }
             .padding(.horizontal, 3)
 
@@ -371,7 +380,7 @@ struct ContentView: View {
 
     private var signInContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(account.status)
+            Text(account.status.text(in: language))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -381,7 +390,7 @@ struct ContentView: View {
                     Task { await account.signIn() }
                 } label: {
                     Label(
-                        account.isWaitingForBrowser ? "Reopen Google sign-in" : "Sign in with Google",
+                        language.text(account.isWaitingForBrowser ? "Reopen Google sign-in" : "Sign in with Google"),
                         systemImage: "arrow.up.right.square"
                     )
                     .frame(maxWidth: .infinity)
@@ -393,7 +402,7 @@ struct ContentView: View {
         }
     }
 
-    private func iconAction(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+    private func iconAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
@@ -402,8 +411,8 @@ struct ContentView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-        .help(Text(title))
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 

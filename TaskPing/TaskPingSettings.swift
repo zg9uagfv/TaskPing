@@ -26,7 +26,7 @@ enum ReminderStyle: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
         case .sound: "Sound"
         case .popup: "Pop-up"
@@ -43,6 +43,7 @@ struct TaskPingSettingsView: View {
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
     @AppStorage(TaskPingPreferences.reminderStyleKey) private var reminderStyle = ReminderStyle.sound
     @AppStorage(TaskPingPreferences.themeKey) private var theme = TaskPingTheme.system
+    @AppStorage(TaskPingLanguage.preferenceKey) private var language = TaskPingLanguage.english
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @State private var reminderError: String?
@@ -54,23 +55,28 @@ struct TaskPingSettingsView: View {
     var body: some View {
         let palette = theme.palette(for: colorScheme)
         Form {
-            Section("Appearance") {
-                Picker("Theme", selection: $theme) {
-                    ForEach(TaskPingTheme.allCases) { option in
+            Section(language.text("Appearance")) {
+                Picker(language.text("Language"), selection: $language) {
+                    ForEach(TaskPingLanguage.allCases) { option in
                         Text(option.title).tag(option)
+                    }
+                }
+                Picker(language.text("Theme"), selection: $theme) {
+                    ForEach(TaskPingTheme.allCases) { option in
+                        Text(language.text(option.title)).tag(option)
                     }
                 }
             }
 
-            Section("Startup") {
-                Toggle("Launch at login", isOn: Binding(
+            Section(language.text("Startup")) {
+                Toggle(language.text("Launch at login"), isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
                     set: setLaunchAtLogin
                 ))
                 if loginStatus == .requiresApproval {
-                    Text("Allow TaskPing in macOS Login Items.")
+                    Text(language.text("Allow TaskPing in macOS Login Items."))
                         .foregroundStyle(.secondary)
-                    Button("Open Login Items") {
+                    Button(language.text("Open Login Items")) {
                         SMAppService.openSystemSettingsLoginItems()
                     }
                 }
@@ -80,10 +86,10 @@ struct TaskPingSettingsView: View {
                 }
             }
 
-            Section("Reminders") {
-                Picker("Reminder style", selection: $reminderStyle) {
+            Section(language.text("Reminders")) {
+                Picker(language.text("Reminder style"), selection: $reminderStyle) {
                     ForEach(ReminderStyle.allCases) { style in
-                        Text(style.title).tag(style)
+                        Text(language.text(style.title)).tag(style)
                     }
                 }
                 .onChange(of: reminderStyle) { _, style in
@@ -94,25 +100,28 @@ struct TaskPingSettingsView: View {
                     }
                 }
 
-                Text("Add a time like 09:30 to a task’s title or notes. Tasks without a time use 09:00 and 20:00.")
+                Text(language.text("Add a time like 09:30 to a task’s title or notes. Tasks without a time use 09:00 and 20:00."))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Button("Test reminder", action: previewReminder)
+                Button(language.text("Test reminder"), action: previewReminder)
 
                 if playedSoundPreview {
-                    Text("Test sound played. Check your Mac volume if you did not hear it.")
+                    Text(language.text("Test sound played. Check your Mac volume if you did not hear it."))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let reminderError {
-                    Text(reminderError)
+                    Text(language.text(reminderError))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Section("Task list") {
-                LabeledContent("Tasks in expanded view") {
-                    TextField("Tasks in expanded view", text: $pageSizeInput)
+            Section(language.text("Task list")) {
+                LabeledContent(language.text("Tasks in expanded view")) {
+                    TextField(language.text("Tasks in expanded view"), text: $pageSizeInput)
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.trailing)
@@ -124,8 +133,9 @@ struct TaskPingSettingsView: View {
                         }
                         .onSubmit(commitPageSize)
                 }
-                Text("Enter 5–20. The expanded list also fits the available screen height.")
+                Text(language.text("Enter 5–20. The expanded list also fits the available screen height."))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
@@ -134,15 +144,16 @@ struct TaskPingSettingsView: View {
         .tint(palette.accent)
         .background(palette.background)
         .background {
-            SettingsWindowControls(colorScheme: theme.preferredColorScheme)
+            SettingsWindowControls(title: language.text("TaskPing Settings"), colorScheme: theme.preferredColorScheme)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
         .preferredColorScheme(theme.preferredColorScheme)
-        .alert("TaskPing reminder", isPresented: $showsReminderPreview) {
-            Button("OK", role: .cancel) {}
+        .environment(\.locale, language.locale)
+        .alert(language.text("TaskPing reminder"), isPresented: $showsReminderPreview) {
+            Button(language.text("OK"), role: .cancel) {}
         } message: {
-            Text("This is a reminder preview.")
+            Text(language.text("This is a reminder preview."))
         }
         .onAppear {
             loginStatus = SMAppService.mainApp.status
@@ -193,21 +204,32 @@ struct TaskPingSettingsView: View {
 }
 
 private struct SettingsWindowControls: NSViewRepresentable {
+    let title: String
     let colorScheme: ColorScheme?
 
-    func makeNSView(context: Context) -> TitleBarView { TitleBarView() }
+    func makeNSView(context: Context) -> TitleBarView {
+        let view = TitleBarView()
+        updateNSView(view, context: context)
+        return view
+    }
 
     func updateNSView(_ view: TitleBarView, context: Context) {
+        view.windowTitle = title
         view.appearanceName = colorScheme.map { $0 == .dark ? .darkAqua : .aqua }
     }
 
     final class TitleBarView: NSView {
+        var windowTitle = "" {
+            didSet { window?.title = windowTitle }
+        }
+
         var appearanceName: NSAppearance.Name? {
             didSet { updateAppearance() }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            window?.title = windowTitle
             window?.standardWindowButton(.miniaturizeButton)?.isHidden = true
             window?.standardWindowButton(.zoomButton)?.isHidden = true
             updateAppearance()

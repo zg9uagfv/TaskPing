@@ -39,6 +39,37 @@ final class ThemePreferencesTests: XCTestCase {
     }
 }
 
+final class InterfaceLanguageTests: XCTestCase {
+    func testStoresLanguageAndFallsBackToEnglish() throws {
+        let suiteName = "TaskPingLanguageTests.\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { store.removePersistentDomain(forName: suiteName) }
+
+        let setting = AppStorage(wrappedValue: TaskPingLanguage.english, TaskPingLanguage.preferenceKey, store: store)
+        XCTAssertEqual(TaskPingLanguage.current(in: store), .english)
+        setting.wrappedValue = .simplifiedChinese
+        XCTAssertEqual(TaskPingLanguage.current(in: store), .simplifiedChinese)
+        let restored = AppStorage(wrappedValue: TaskPingLanguage.english, TaskPingLanguage.preferenceKey, store: store)
+        XCTAssertEqual(restored.wrappedValue, .simplifiedChinese)
+        setting.wrappedValue = .english
+        XCTAssertEqual(restored.wrappedValue, .english)
+        store.set("unknown-language", forKey: TaskPingLanguage.preferenceKey)
+        XCTAssertEqual(TaskPingLanguage.current(in: store), .english)
+    }
+
+    func testChineseResourcesFormatsAndUserText() {
+        let chinese = TaskPingLanguage.simplifiedChinese
+        XCTAssertEqual(chinese.text("TaskPing Settings"), "TaskPing 设置")
+        XCTAssertEqual(chinese.text("Show %lld more tasks", 12), "展开另外 12 项任务")
+        XCTAssertEqual(GoogleOAuthError.tokenEndpointRejected(403).text(in: chinese),
+                       "Google 令牌服务拒绝了请求（HTTP 403）。请检查 OAuth 客户端和重定向地址配置。")
+        XCTAssertEqual(TaskPingStatus.upToDate.text(in: .english), "Tasks are up to date")
+        XCTAssertEqual(TaskPingStatus.upToDate.text(in: chinese), "任务已同步")
+        let task = GoogleTasksPage.Item(id: "notes", title: "Settings", status: "needsAction", due: nil)
+        XCTAssertEqual(task.displayTitle(in: chinese), "Settings")
+    }
+}
+
 @MainActor
 final class ReminderScheduleTests: XCTestCase {
     func testOnlyLocalMorningAndEveningReminderWindowsAreActive() async throws {

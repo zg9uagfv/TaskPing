@@ -17,7 +17,7 @@ enum TaskPingTheme: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
         case .system: "System"
         case .light: "Light"

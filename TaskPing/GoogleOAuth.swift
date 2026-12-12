@@ -131,8 +131,8 @@ private final class LocalCallbackServer: @unchecked Sendable {
     }
 
     private static func respond(_ fd: Int32) {
-        let body = "Authorization complete. You can return to TaskPing."
-        let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let body = TaskPingLanguage.current().text("Authorization complete. You can return to TaskPing.")
+        let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
         _ = response.withCString { Darwin.send(fd, $0, strlen($0), 0) }
     }
 }
@@ -212,17 +212,46 @@ enum GoogleOAuthError: Error {
 }
 
 extension GoogleOAuthError: LocalizedError {
-    var errorDescription: String? {
+    var errorDescription: String? { text(in: TaskPingLanguage.current()) }
+
+    func text(in language: TaskPingLanguage) -> String {
         switch self {
-        case .missingClientID: "Google OAuth client ID is missing."
-        case .listenerFailed: "Could not start the local sign-in callback."
-        case .listenerFailedDetail(let detail): "Could not start the local sign-in callback (\(detail))."
-        case .browserOpenFailed: "The local callback is ready, but macOS could not open the system browser."
-        case .invalidCallback: "Google returned an invalid sign-in callback."
-        case .authorizationDenied: "Google authorization was cancelled or denied."
-        case .tokenExchangeFailed: "Could not decode Google's token response."
-        case .tokenEndpointRejected(let status): "Google token endpoint rejected the request (HTTP \(status)). Check the OAuth client and redirect URI configuration."
-        case .networkUnavailable: "Could not reach Google. Check your network and retry."
+        case .missingClientID:
+            language.text("Google OAuth client ID is missing.")
+        case .listenerFailed:
+            language.text("Could not start the local sign-in callback.")
+        case .listenerFailedDetail(let detail):
+            language.text("Could not start the local sign-in callback (%@).", detail)
+        case .browserOpenFailed:
+            language.text("The local callback is ready, but macOS could not open the system browser.")
+        case .invalidCallback:
+            language.text("Google returned an invalid sign-in callback.")
+        case .authorizationDenied:
+            language.text("Google authorization was cancelled or denied.")
+        case .tokenExchangeFailed:
+            language.text("Could not decode Google's token response.")
+        case .tokenEndpointRejected(let status):
+            language.text("Google token endpoint rejected the request (HTTP %lld). Check the OAuth client and redirect URI configuration.", status)
+        case .networkUnavailable:
+            language.text("Could not reach Google. Check your network and retry.")
+        }
+    }
+}
+
+enum TaskPingStatus: ExpressibleByStringLiteral {
+    case upToDate
+    case message(String)
+    case signInError(GoogleOAuthError)
+    case systemError(String)
+
+    init(stringLiteral: String) { self = .message(stringLiteral) }
+
+    func text(in language: TaskPingLanguage) -> String {
+        switch self {
+        case .upToDate: language.text("Tasks are up to date")
+        case .message(let message): language.text(message)
+        case .signInError(let error): error.text(in: language)
+        case .systemError(let detail): detail
         }
     }
 }
@@ -296,7 +325,7 @@ final class RefreshTokenKeychain {
 final class GoogleOAuthClient: ObservableObject {
     @Published private(set) var isSignedIn = false
     @Published private(set) var hasStoredSession = false
-    @Published private(set) var status = "Not connected"
+    @Published private(set) var status: TaskPingStatus = "Not connected"
     @Published private(set) var isLoadingTasks = false
     @Published private var pendingAuthorizationURL: URL?
     @Published private(set) var tasks: [GoogleTasksPage.Item] = []
@@ -325,7 +354,7 @@ final class GoogleOAuthClient: ObservableObject {
         if let url = pendingAuthorizationURL {
             status = NSWorkspace.shared.open(url)
                 ? "Finish signing in with Google in your browser."
-                : GoogleOAuthError.browserOpenFailed.localizedDescription
+                : .signInError(.browserOpenFailed)
             return
         }
         guard let configuration = GoogleOAuthConfiguration() else {
@@ -351,8 +380,10 @@ final class GoogleOAuthClient: ObservableObject {
             isSignedIn = false
             hasStoredSession = false
             status = "Google authorization was cancelled or denied."
+        } catch let error as GoogleOAuthError {
+            status = .signInError(error)
         } catch {
-            status = error.localizedDescription
+            status = .systemError(error.localizedDescription)
         }
     }
 
@@ -429,7 +460,7 @@ final class GoogleOAuthClient: ObservableObject {
         case .completed: mutation.completionFailed(key)
         case .needsAction: mutation.undoFailed(key)
         }
-        self.status = message
+        self.status = .message(message)
     }
 
     private func loadTasks(using configuration: GoogleOAuthConfiguration) async throws {
@@ -441,7 +472,7 @@ final class GoogleOAuthClient: ObservableObject {
             tasks = try await GoogleTasksClient.openTasks(accessToken: refreshed)
         }
         hasLoadedTasks = true
-        status = tasks.isEmpty ? "No tasks due today or overdue" : "Tasks are up to date"
+        status = tasks.isEmpty ? "No tasks due today or overdue" : .upToDate
     }
 
     private func authorize(using configuration: GoogleOAuthConfiguration) async throws {

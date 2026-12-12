@@ -27,9 +27,11 @@ struct GoogleTasksPage: Decodable {
         }
 
         var key: GoogleTaskKey { GoogleTaskKey(listID: listID, taskID: id) }
-        var displayTitle: String {
+        var displayTitle: String { displayTitle(in: .english) }
+
+        func displayTitle(in language: TaskPingLanguage) -> String {
             let title = title ?? ""
-            return title.isEmpty ? "Untitled task" : title
+            return title.isEmpty ? language.text("Untitled task") : title
         }
 
         var displayNotes: String? {

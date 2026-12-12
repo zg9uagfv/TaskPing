@@ -158,7 +158,9 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
 
         let style = defaults.string(forKey: TaskPingPreferences.reminderStyleKey)
             .flatMap(ReminderStyle.init(rawValue:)) ?? .sound
-        _ = await TaskPingReminders.deliver(style: style, message: reminders.map(\.displayTitle).joined(separator: "\n"))
+        let language = TaskPingLanguage.current(in: defaults)
+        let message = reminders.map { $0.displayTitle(in: language) }.joined(separator: "\n")
+        _ = await TaskPingReminders.deliver(style: style, message: message)
     }
 
     private func refreshTasksIfNeeded() {
