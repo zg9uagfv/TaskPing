@@ -14,10 +14,12 @@ enum SettingsWindow {
 
     static func show() {
         if panel == nil {
+            let screenHeight = NSScreen.main?.visibleFrame.height ?? 720
+            let size = NSSize(width: 430, height: min(530, screenHeight - 48))
             // A nonactivating panel can take keyboard focus from a menu-bar
             // click without waiting for the accessory app to activate.
             let settingsPanel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 430, height: 463),
+                contentRect: NSRect(origin: .zero, size: size),
                 styleMask: [.titled, .closable, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -27,7 +29,7 @@ enum SettingsWindow {
             settingsPanel.hidesOnDeactivate = false
             settingsPanel.collectionBehavior.insert(.moveToActiveSpace)
             settingsPanel.contentViewController = NSHostingController(rootView: TaskPingSettingsView())
-            settingsPanel.setContentSize(NSSize(width: 430, height: 463))
+            settingsPanel.setContentSize(size)
             settingsPanel.center()
             settingsPanel.delegate = delegate
             panel = settingsPanel

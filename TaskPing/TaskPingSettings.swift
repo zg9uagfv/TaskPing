@@ -4,6 +4,7 @@ import SwiftUI
 enum TaskPingPreferences {
     static let pageSizeKey = "taskListPageSize"
     static let reminderStyleKey = "reminderStyle"
+    static let themeKey = "appearanceTheme"
     static let previewCount = 5
     static let pageSizes = previewCount...20
 
@@ -38,8 +39,10 @@ enum ReminderStyle: String, CaseIterable, Identifiable {
 }
 
 struct TaskPingSettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
     @AppStorage(TaskPingPreferences.reminderStyleKey) private var reminderStyle = ReminderStyle.sound
+    @AppStorage(TaskPingPreferences.themeKey) private var theme = TaskPingTheme.system
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @State private var reminderError: String?
@@ -49,7 +52,16 @@ struct TaskPingSettingsView: View {
     @FocusState private var isEditingPageSize: Bool
 
     var body: some View {
+        let palette = theme.palette(for: colorScheme)
         Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $theme) {
+                    ForEach(TaskPingTheme.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+            }
+
             Section("Startup") {
                 Toggle("Launch at login", isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
@@ -117,13 +129,16 @@ struct TaskPingSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .frame(width: 430)
-        .fixedSize(horizontal: false, vertical: true)
+        .tint(palette.accent)
+        .background(palette.background)
         .background {
-            SettingsWindowControls()
+            SettingsWindowControls(colorScheme: theme.preferredColorScheme)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
+        .preferredColorScheme(theme.preferredColorScheme)
         .alert("TaskPing reminder", isPresented: $showsReminderPreview) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -178,15 +193,29 @@ struct TaskPingSettingsView: View {
 }
 
 private struct SettingsWindowControls: NSViewRepresentable {
+    let colorScheme: ColorScheme?
+
     func makeNSView(context: Context) -> TitleBarView { TitleBarView() }
 
-    func updateNSView(_ view: TitleBarView, context: Context) {}
+    func updateNSView(_ view: TitleBarView, context: Context) {
+        view.appearanceName = colorScheme.map { $0 == .dark ? .darkAqua : .aqua }
+    }
 
     final class TitleBarView: NSView {
+        var appearanceName: NSAppearance.Name? {
+            didSet { updateAppearance() }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             window?.standardWindowButton(.miniaturizeButton)?.isHidden = true
             window?.standardWindowButton(.zoomButton)?.isHidden = true
+            updateAppearance()
+        }
+
+        private func updateAppearance() {
+            guard let window, window.appearance?.name != appearanceName else { return }
+            window.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
         }
     }
 }

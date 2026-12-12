@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import TaskPing
 
@@ -8,6 +9,33 @@ final class PageSizeInputTests: XCTestCase {
         XCTAssertEqual(TaskPingPreferences.typedPageSize("200"), 20)
         XCTAssertEqual(TaskPingPreferences.typedPageSize(String(repeating: "9", count: 40)), 20)
         XCTAssertNil(TaskPingPreferences.typedPageSize(""))
+    }
+}
+
+final class ThemePreferencesTests: XCTestCase {
+    func testThemeRestoresFromUserDefaultsAndFallsBackToSystem() throws {
+        let suiteName = "TaskPingThemeTests.\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { store.removePersistentDomain(forName: suiteName) }
+
+        let setting = AppStorage(wrappedValue: TaskPingTheme.system, TaskPingPreferences.themeKey, store: store)
+        XCTAssertEqual(setting.wrappedValue, .system)
+        setting.wrappedValue = .forest
+        XCTAssertEqual(store.string(forKey: TaskPingPreferences.themeKey), TaskPingTheme.forest.rawValue)
+
+        let restored = AppStorage(wrappedValue: TaskPingTheme.system, TaskPingPreferences.themeKey, store: store)
+        XCTAssertEqual(restored.wrappedValue, .forest)
+        store.set("unknown-theme", forKey: TaskPingPreferences.themeKey)
+        XCTAssertEqual(restored.wrappedValue, .system)
+    }
+
+    func testOnlyLightAndMidnightOverrideSystemAppearance() {
+        XCTAssertEqual(TaskPingTheme.light.preferredColorScheme, .light)
+        XCTAssertEqual(TaskPingTheme.midnight.preferredColorScheme, .dark)
+        for theme in [TaskPingTheme.system, .forest, .sunset] {
+            XCTAssertNil(theme.preferredColorScheme)
+            XCTAssertNotEqual(theme.palette(for: .light).accent, theme.palette(for: .dark).accent)
+        }
     }
 }
 

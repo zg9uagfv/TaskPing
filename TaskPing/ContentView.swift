@@ -74,6 +74,7 @@ struct ContentView: View {
     @ObservedObject var account: GoogleOAuthClient
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(TaskPingPreferences.pageSizeKey) private var pageSize = TaskPingPreferences.pageSizes.upperBound
+    @AppStorage(TaskPingPreferences.themeKey) private var theme = TaskPingTheme.system
     @State private var isExpanded = false
     @State private var selectedTaskKey: GoogleTaskKey?
     @State private var screenHeight: CGFloat?
@@ -87,11 +88,8 @@ struct ContentView: View {
         screenHeight ?? NSScreen.main?.visibleFrame.height ?? 720
     }
 
-    private var accent: Color {
-        colorScheme == .dark
-            ? Color(red: 0.43, green: 0.64, blue: 1)
-            : Color(red: 0.21, green: 0.34, blue: 0.79)
-    }
+    private var effectiveColorScheme: ColorScheme { theme.preferredColorScheme ?? colorScheme }
+    private var palette: TaskPingTheme.Palette { theme.palette(for: colorScheme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -110,7 +108,7 @@ struct ContentView: View {
         .padding(17)
         .frame(width: 356, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .tint(accent)
+        .tint(palette.accent)
         .overlay(alignment: .topLeading) {
             ScreenHeightReader { screenHeight = $0 }
                 .frame(width: 0, height: 0)
@@ -123,12 +121,15 @@ struct ContentView: View {
         }
         .background {
             LinearGradient(
-                colors: [accent.opacity(colorScheme == .dark ? 0.14 : 0.08), .clear],
+                colors: [palette.accent.opacity(effectiveColorScheme == .dark ? 0.14 : 0.08), .clear],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(palette.background)
         }
+        .preferredColorScheme(theme.preferredColorScheme)
+        // A menu-bar window can retain the system appearance after a theme switch.
+        .environment(\.colorScheme, effectiveColorScheme)
     }
 
     private func taskDetails(title: String, notes: String) -> some View {
@@ -158,7 +159,7 @@ struct ContentView: View {
                 ScrollView { content }
             }
             .frame(maxHeight: min(360, max(100, visibleScreenHeight - 220)))
-            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -171,10 +172,7 @@ struct ContentView: View {
                 .background {
                     RoundedRectangle(cornerRadius: 13)
                         .fill(LinearGradient(
-                            colors: [
-                                Color(red: 0.34, green: 0.48, blue: 0.91),
-                                Color(red: 0.20, green: 0.31, blue: 0.74)
-                            ],
+                            colors: [palette.iconTop, palette.iconBottom],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ))
@@ -234,7 +232,7 @@ struct ContentView: View {
                 } else {
                     Image(systemName: "tray")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(palette.accent)
                         .frame(width: 24)
                         .accessibilityHidden(true)
                 }
@@ -362,7 +360,7 @@ struct ContentView: View {
                     )
                 }
             }
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(.primary.opacity(0.08))
