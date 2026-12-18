@@ -37,3 +37,15 @@
 - Codex 在交付复核时确认：改期失败后退出编辑器，现有通用 `failed` 标记会使勾选框提示再次勾选以重试，实际动作却是完成任务。已派回 OpenCode `local-qwen4-35b-a3b/Qwen4-35B-A3B` 修正该状态与提示：在 `TaskMutationState` 中引入 `FailureKind`（`.status` / `.reschedule`）并保留 `isFailed(_:)` 兼容既有冻结测试；`TaskRow` 仅在 `.status` 失败时为勾选框提供“再次勾选以重试”提示及独立 Retry 标签，在 `.reschedule` 失败时改为通过可点击的改期按钮呈现橙色 Retry 标签与无障碍重试提示，并补齐中文本地化文案。
 - 修正后源文件 SHA-256：`GoogleTasks.swift` `fa100bb68fa00b50d8ecf161999bc7f529f87d75f798a9eec3fc54a7727386b3`、`ContentView.swift` `cd1431433017ea85d4842618a589e8e4bcb4fbb464468ab3f99e250ebd106779`、中文资源 `56ae8aae3cc3afe5c8bbda14c8992e0d09263e60ecf93b80fa1fa17934e43ccc`（其余源文件与全部冻结测试/工程配置摘要未变化）。
 - 复跑验证：工作区 `swift test` 退出码 0、37/37 通过；`xcodebuild -project TaskPing.xcodeproj -scheme TaskPing -configuration Debug -derivedDataPath /private/tmp/TaskPingFinalBuild CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build` 退出码 0（`** BUILD SUCCEEDED **`，含 `Localizable.strings` 校验通过）。agy 独立复核本次增量差异，未发现实质性缺陷（Approved within tested scope；真实隔离 Google 账号及远端 API 写回仍未验证）。
+
+
+## 范围扩展修订（全部未完成任务 Open + Overdue）
+
+- 状态：用户要求将日期与提醒时间编辑扩展至所有未完成任务（`Open` 今日待办 + `Overdue` 逾期未完成，`Completed` 仍只保留撤销完成），并确认在当前活动 change 上修订。已更新四项规划材料并通过 `openspec validate reschedule-overdue-tasks --type change --strict --no-interactive`（退出码 0）。
+- 候选基线：`28651c7`（已推送至 `origin/zg9uagfv/run-app`）。
+- 审批①（修订版）：待审。尚未修改测试或业务代码。
+- 修订版规格摘要（SHA-256）：
+  - `proposal.md` `a31a09e40a60e4168a80256ed46f157af3fe61f471820c4748380d4c48550305`
+  - `design.md` `1b5c38185a962f41e755c1d571f4ad6a8885c302c719e23fe92847dcbede3104`
+  - `tasks.md` `3124ec7b34eee1ab6640e51388d7b13f239906e7b74454b24d668a27c7916733`
+  - `specs/overdue-task-rescheduling/spec.md` `9716c0687c6eb11f89086718baa66f9c2d538ef8076e1aa076994751aac415c4`

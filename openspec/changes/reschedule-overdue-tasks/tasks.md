@@ -15,3 +15,10 @@
 - [x] 3.1 Verify all regression tests, build the macOS app, and exercise native editing, save failure, and successful retry with a mock executor.
 - [ ] 3.2 Use an isolated Google account to confirm dates, labels, task completion, and reminders against the real API.
 - [ ] 3.3 Obtain independent agy review and verify all issues are resolved against the final candidate.
+
+## 4. Expand rescheduling to all incomplete tasks (Open + Overdue)
+
+- [ ] 4.1 Revise specs and pass Spec Review Gate ① for extending date & reminder editing to all incomplete tasks (`Open` + `Overdue`), excluding `Completed`.
+- [ ] 4.2 Add and freeze regression tests covering today-task rescheduling (same-day time update, moving to future/past, reschedule vs status failure kind) and pass Test Review Gate ②.
+- [ ] 4.3 Enable date & reminder editing on all incomplete task rows (`Open` + `Overdue`) via OpenCode `local-qwen4-35b-a3b/Qwen4-35B-A3B` Coder and verify `swift test` and `xcodebuild`.
+- [ ] 4.4 Complete independent agy review on the updated candidate.

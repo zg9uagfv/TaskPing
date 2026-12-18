@@ -6,11 +6,11 @@
 
 ## Decisions
 
-- Extend the native overdue row with a date and time editing action. Prepopulate the current due date and effective tagged time. Allow date-only changes, and leave completion available through the existing checkbox.
+- Extend every incomplete task row (`Open` and `Overdue`, excluding `Completed`) with a date and time editing action. Prepopulate the current due date and effective tagged time. Allow date-only changes, and leave completion available through the existing checkbox.
 - Extract the current time-tag matching grammar into a shared parser that also identifies the matched text range. Replace only the effective valid tag in its original field. Append to the title if the user sets a time on an untagged task. Date-only changes omit the title and notes from the write.
 - Represent the selected local date and optional new reminder time as a typed reschedule request. Format the selected date for the `due` field without shifting the calendar date through UTC conversion. Send a single partial PATCH with the changed fields and apply the confirmed response to the task identified by list ID and task ID.
-- Reuse the existing retry and mutation coordination. Prevent duplicate or overlapping writes for the same task, and prevent a stale refresh from restoring the pre-edit task. Preserve unrelated task content and status. Report rejected saves and retain the original visible task until confirmation.
-- Reuse `dueGroup(on:)` for the resulting section and the shared tag parser for reminders. A reschedule to a date beyond today removes the task from the visible day lists. Use both existing interface languages for editing, failure, and save feedback.
+- Reuse the existing retry and mutation coordination. Prevent duplicate or overlapping writes for the same task, and prevent a stale refresh from restoring the pre-edit task. Distinguish status failures from reschedule failures so exiting the editor after a failed reschedule offers retry on the reschedule button rather than the completion checkbox. Preserve unrelated task content and status. Report rejected saves and retain the original visible task until confirmation.
+- Reuse `dueGroup(on:)` for the resulting section and the shared tag parser for reminders. A reschedule to today places or keeps the task in `Open` and uses the updated reminder time; a reschedule to a past date moves it to `Overdue`; a reschedule to a date beyond today removes the task from the visible day lists. Use both existing interface languages for editing, failure, and save feedback.
 
 ## Boundaries
 

@@ -1,20 +1,31 @@
 ## ADDED Requirements
 
-### Requirement: Reschedule an overdue task
+### Requirement: Reschedule an incomplete task
 
-TaskPing SHALL provide a date and reminder time editor for incomplete tasks in Overdue. TaskPing SHALL save the selected local calendar date to Google Tasks and store an explicitly selected reminder time in a recognized `HH:mm` task text tag. TaskPing SHALL present changes only after Google confirms the update.
+TaskPing SHALL provide a date and reminder time editor for every incomplete task in `Open` (today) and `Overdue`, and SHALL NOT offer rescheduling on `Completed` rows. TaskPing SHALL save the selected local calendar date to Google Tasks and store an explicitly selected reminder time in a recognized `HH:mm` task text tag. TaskPing SHALL present changes only after Google confirms the update.
 
-#### Scenario: Reschedule an overdue task for today
+#### Scenario: Reschedule an incomplete task for today
 
-- **WHEN** the user chooses today's date and a reminder time for an overdue task and saves
+- **WHEN** the user chooses today's date and a reminder time for a task in `Open` or `Overdue` and saves
 - **THEN** Google Tasks receives the new date and time tag
-- **AND** TaskPing moves the confirmed task to Open and uses the selected time in today's reminder schedule
+- **AND** TaskPing places or keeps the confirmed task in `Open` and uses the selected time in today's reminder schedule
 
-#### Scenario: Reschedule an overdue task for a later date
+#### Scenario: Reschedule an incomplete task for a later date
 
-- **WHEN** Google confirms an overdue task's new future date and reminder time
-- **THEN** the task disappears from Overdue and Open
+- **WHEN** Google confirms a task's new future date and reminder time from `Open` or `Overdue`
+- **THEN** the task disappears from `Overdue` and `Open`
 - **AND** the task remains incomplete and becomes eligible for reminders on the new date
+
+#### Scenario: Reschedule a today task to a past date
+
+- **WHEN** Google confirms a past due date for a task currently in `Open`
+- **THEN** TaskPing moves the confirmed task to `Overdue`
+- **AND** the task is no longer eligible for today's reminder schedule
+
+#### Scenario: Completed tasks do not offer rescheduling
+
+- **WHEN** a task appears in `Completed`
+- **THEN** TaskPing displays its undo completion checkbox without a reschedule action
 
 #### Scenario: Update an existing reminder tag
 
@@ -37,15 +48,15 @@ TaskPing SHALL provide a date and reminder time editor for incomplete tasks in O
 
 - **WHEN** the user cancels editing or the update is not confirmed
 - **THEN** TaskPing keeps the original visible date and reminder time
-- **AND** if saving failed, the user receives an error and can retry
+- **AND** if saving failed, the user receives an error and can retry through the date editor without misleading the completion checkbox
 
-#### Scenario: Complete an overdue task
+#### Scenario: Complete an incomplete task
 
-- **WHEN** the user completes an overdue task and Google confirms the status change
-- **THEN** the task appears in Completed and follows the same local-day retention and undo rules as other completions
+- **WHEN** the user completes a task in `Open` or `Overdue` and Google confirms the status change
+- **THEN** the task appears in `Completed` and follows the same local-day retention and undo rules as other completions
 
 #### Scenario: Prevent conflicting writes
 
-- **WHEN** the same overdue task is being saved or completed
+- **WHEN** the same incomplete task is being saved or completed
 - **THEN** TaskPing prevents a second conflicting local write until the active operation settles
 - **AND** the menu reflects the confirmed task state
