@@ -9,6 +9,7 @@
 		A10000000000000000000001 /* GoogleOAuthClientID.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* GoogleOAuthClientID.txt */; };
 		A10000000000000000000013 /* GoogleOAuthClientSecret.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* GoogleOAuthClientSecret.txt */; };
 		A10000000000000000000015 /* TaskPingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* TaskPingTests.swift */; };
+		A10000000000000000000020 /* OverdueReschedulingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* OverdueReschedulingTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +18,7 @@
 		A10000000000000000000003 /* TaskPing.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TaskPing.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000016 /* TaskPingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/TaskPingTests/TaskPingTests.swift; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000017 /* TaskPingTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TaskPingTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000021 /* OverdueReschedulingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/TaskPingTests/OverdueReschedulingTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,7 +45,7 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		A1000000000000000000000A /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A10000000000000000000019 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* TaskPingTests.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000019 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* TaskPingTests.swift in Sources */, A10000000000000000000020 /* OverdueReschedulingTests.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */

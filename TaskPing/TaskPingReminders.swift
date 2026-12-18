@@ -79,7 +79,7 @@ struct TaskReminderSchedule {
         var tagged: [GoogleTasksPage.Item] = []
         var fallback: [GoogleTasksPage.Item] = []
         for task in tasks where task.dueGroup(on: day) == .today {
-            if let minute = Self.taggedMinute(in: task.title) ?? Self.taggedMinute(in: task.notes) {
+            if let minute = TaskTimeTag.first(in: task.title)?.minute ?? TaskTimeTag.first(in: task.notes)?.minute {
                 if minute <= currentMinute, delivered.insert(Occurrence(task: task.key, minute: minute)).inserted {
                     tagged.append(task)
                 }
@@ -88,13 +88,6 @@ struct TaskReminderSchedule {
             }
         }
         return (tagged, fallback)
-    }
-
-    private static func taggedMinute(in text: String?) -> Int? {
-        guard let text,
-              let match = text.firstMatch(of: /(?:^|[^\p{L}\p{N}:])([01][0-9]|2[0-3]):([0-5][0-9])(?:$|[^\p{L}\p{N}:])/),
-              let hour = Int(match.1), let minute = Int(match.2) else { return nil }
-        return hour * 60 + minute
     }
 }
 
@@ -107,15 +100,37 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
     private var refresh: Task<Void, Never>?
     private var lastRefreshAttempt: Date?
     private var schedule = TaskReminderSchedule()
+    private var dayChangeObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
         }
+        // Keep a visible menu current across the local midnight boundary even
+        // while the app is idle; wake covers the day changing during sleep.
+        // Expiry is local and never touches the network.
+        if dayChangeObserver == nil {
+            dayChangeObserver = NotificationCenter.default.addObserver(
+                forName: .NSCalendarDayChanged, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.account.expireCompletedTasks()
+                }
+            }
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.account.expireCompletedTasks()
+                }
+            }
+        }
         reminderLoop = Task { @MainActor [weak self] in
             await self?.account.restoreSession()
             self?.lastRefreshAttempt = .now
             while !Task.isCancelled {
+                self?.account.expireCompletedTasks()
                 self?.refreshTasksIfNeeded()
                 await self?.remindIfDue()
                 do {
@@ -128,6 +143,14 @@ final class TaskPingLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let dayChangeObserver {
+            NotificationCenter.default.removeObserver(dayChangeObserver)
+            self.dayChangeObserver = nil
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         reminderLoop?.cancel()
         refresh?.cancel()
     }

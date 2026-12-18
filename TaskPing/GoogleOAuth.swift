@@ -334,7 +334,7 @@ final class GoogleOAuthClient: ObservableObject {
     var isWaitingForBrowser: Bool { pendingAuthorizationURL != nil }
 
     var undoableTasks: [GoogleTasksPage.Item] {
-        mutation.undoRecords.values.sorted { $0.displayTitle < $1.displayTitle }
+        mutation.undoRecords.values.map(\.task).sorted { $0.displayTitle < $1.displayTitle }
     }
 
     private let keychain = RefreshTokenKeychain()
@@ -418,10 +418,70 @@ final class GoogleOAuthClient: ObservableObject {
         await write(task, key: key, status: .completed)
     }
 
+    /// Saves a reschedule request after Google confirms it. Returns whether the
+    /// confirmed task replaced the local copy. The latest list copy wins over
+    /// the editor's snapshot so stale titles or notes are never rewritten.
+    @discardableResult
+    func rescheduleTask(_ task: GoogleTasksPage.Item, to request: TaskRescheduleRequest) async -> Bool {
+        let key = task.key
+        guard mutation.beginReschedule(for: key) else { return false }
+        guard let configuration = GoogleOAuthConfiguration() else {
+            mutation.rescheduleFailed(key)
+            status = "OAuth client ID is missing"
+            return false
+        }
+        guard let latest = tasks.first(where: { $0.key == key }) else {
+            mutation.rescheduleFailed(key)
+            status = .message("Task is no longer in the list. Refresh and retry.")
+            return false
+        }
+        var confirmed: GoogleTasksPage.Item?
+        do {
+            try await WritebackRetry.perform {
+                let token = try await self.validAccessToken(using: configuration)
+                confirmed = try await GoogleTasksWriteback.reschedule(task: latest, to: request, accessToken: token)
+            } refresh: {
+                _ = try await self.refreshAccessToken(using: configuration)
+            }
+            guard let confirmed else {
+                mutation.rescheduleFailed(key)
+                status = .message("Could not update task. Retry.")
+                return false
+            }
+            if let index = tasks.firstIndex(where: { $0.key == confirmed.key }) {
+                tasks[index] = confirmed
+            } else {
+                tasks.append(confirmed)
+            }
+            mutation.rescheduleSucceeded(key)
+            status = "Task rescheduled"
+            return true
+        } catch GoogleTasksWritebackError.unauthorized {
+            mutation.rescheduleFailed(key)
+            status = .message("Authorization expired. Sign in again.")
+            isSignedIn = false
+            hasStoredSession = false
+            return false
+        } catch {
+            mutation.rescheduleFailed(key)
+            status = .message("Could not update task. Retry.")
+            return false
+        }
+    }
+
     func undoCompletion(_ task: GoogleTasksPage.Item) async {
         let key = task.key
         guard mutation.beginUndo(for: key) else { return }
         await write(task, key: key, status: .needsAction)
+    }
+
+    /// Local-only cleanup: drop completed rows confirmed before the current
+    /// local day. Never calls Google; expiry must not change remote state.
+    /// Only mutates `mutation` when a record actually expires, so periodic
+    /// ticks do not republish unchanged state to observers.
+    func expireCompletedTasks(at: Date = .now, calendar: Calendar = .current) {
+        guard mutation.hasTasksExpiring(at: at, calendar: calendar) else { return }
+        mutation.expireCompletedTasks(at: at, calendar: calendar)
     }
 
     private func write(_ task: GoogleTasksPage.Item, key: GoogleTaskKey, status: TaskWriteStatus) async {
@@ -464,13 +524,19 @@ final class GoogleOAuthClient: ObservableObject {
     }
 
     private func loadTasks(using configuration: GoogleOAuthConfiguration) async throws {
+        // A refresh that started before a confirmed mutation must not restore
+        // the pre-edit state; skip its result if mutation activity happened.
+        let capturedRevision = mutation.revision
         let token = try await validAccessToken(using: configuration)
+        let fetched: [GoogleTasksPage.Item]
         do {
-            tasks = try await GoogleTasksClient.openTasks(accessToken: token)
+            fetched = try await GoogleTasksClient.openTasks(accessToken: token)
         } catch GoogleTasksError.unauthorized {
             let refreshed = try await refreshAccessToken(using: configuration)
-            tasks = try await GoogleTasksClient.openTasks(accessToken: refreshed)
+            fetched = try await GoogleTasksClient.openTasks(accessToken: refreshed)
         }
+        guard mutation.revision == capturedRevision else { return }
+        tasks = fetched
         hasLoadedTasks = true
         status = tasks.isEmpty ? "No tasks due today or overdue" : .upToDate
     }

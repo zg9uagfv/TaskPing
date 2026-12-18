@@ -305,6 +305,143 @@ final class TaskMutationStateTests: XCTestCase {
     }
 }
 
+final class CompletedTaskRetentionTests: XCTestCase {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        return calendar
+    }
+
+    private func date(_ day: Int, _ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+        calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second
+        ))!
+    }
+
+    private func task(_ id: String, due: String = "2026-12-18") -> GoogleTasksPage.Item {
+        GoogleTasksPage.Item(id: id, title: id, status: "needsAction", due: due, listID: "list-1")
+    }
+
+    func testCompletionRemainsUndoableUntilLocalMidnight() {
+        var state = TaskMutationState()
+        let task = task("today")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 10, 0))
+
+        let beforeMidnight = date(18, 23, 59, 59)
+        state.expireCompletedTasks(at: beforeMidnight, calendar: calendar)
+
+        XCTAssertTrue(state.canUndo(task.key))
+        XCTAssertTrue(state.beginUndo(for: task.key, at: beforeMidnight, calendar: calendar))
+    }
+
+    func testCompletionExpiresAtLocalMidnightEvenWhenLessThan24HoursOld() {
+        var state = TaskMutationState()
+        let task = task("late")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 23, 59, 59))
+
+        let midnight = date(19, 0, 0)
+        state.expireCompletedTasks(at: midnight, calendar: calendar)
+        state.expireCompletedTasks(at: midnight, calendar: calendar)
+
+        XCTAssertFalse(state.canUndo(task.key))
+        XCTAssertTrue(state.undoRecords.isEmpty)
+        XCTAssertFalse(state.beginUndo(for: task.key, at: midnight, calendar: calendar))
+    }
+
+    func testExpiryPreservesTodaysCompletionsIncludingOverdueTasks() {
+        var state = TaskMutationState()
+        let yesterday = task("yesterday")
+        let overdue = task("overdue", due: "2026-12-15")
+        XCTAssertTrue(state.beginCompletion(for: yesterday.key))
+        state.completionSucceeded(yesterday, at: date(18, 23, 59))
+        XCTAssertTrue(state.beginCompletion(for: overdue.key))
+        state.completionSucceeded(overdue, at: date(19, 0, 0))
+
+        let now = date(19, 9, 0)
+        state.expireCompletedTasks(at: now, calendar: calendar)
+
+        XCTAssertEqual(Set(state.undoRecords.keys), [overdue.key])
+        XCTAssertTrue(state.beginUndo(for: overdue.key, at: now, calendar: calendar))
+        XCTAssertFalse(state.beginUndo(for: yesterday.key, at: now, calendar: calendar))
+    }
+
+    func testNewUndoIsRejectedAfterMidnightBeforeScheduledCleanup() {
+        var state = TaskMutationState()
+        let task = task("expired")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 21, 0))
+
+        XCTAssertFalse(state.beginUndo(for: task.key, at: date(19, 0, 0), calendar: calendar))
+        XCTAssertFalse(state.isInFlight(task.key))
+    }
+
+    func testInFlightUndoCanSucceedAfterCompletedRowExpires() {
+        var state = TaskMutationState()
+        let task = task("undo-success")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 23, 58))
+        XCTAssertTrue(state.beginUndo(for: task.key, at: date(18, 23, 59), calendar: calendar))
+
+        state.expireCompletedTasks(at: date(19, 0, 0), calendar: calendar)
+        XCTAssertTrue(state.undoRecords.isEmpty)
+        XCTAssertTrue(state.isInFlight(task.key))
+        state.undoSucceeded(task.key)
+
+        XCTAssertFalse(state.isInFlight(task.key))
+        XCTAssertFalse(state.canUndo(task.key))
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+    }
+
+    func testExpiredUndoFailureDoesNotLeaveRetryFlagForReopenedTask() {
+        var state = TaskMutationState()
+        let task = task("expired-failure")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 23, 58))
+        XCTAssertTrue(state.beginUndo(for: task.key, at: date(18, 23, 59), calendar: calendar))
+        state.undoFailed(task.key)
+        XCTAssertTrue(state.isFailed(task.key))
+
+        state.expireCompletedTasks(at: date(19, 0, 0), calendar: calendar)
+
+        XCTAssertFalse(state.canUndo(task.key))
+        XCTAssertFalse(state.isFailed(task.key), "An expired undo must not mark a later reopened task for retry")
+    }
+
+    func testExpiredFailedUndoRejectedBeforeCleanupClearsRetryFlag() {
+        var state = TaskMutationState()
+        let task = task("expired-before-cleanup")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 23, 58))
+        XCTAssertTrue(state.beginUndo(for: task.key, at: date(18, 23, 59), calendar: calendar))
+        state.undoFailed(task.key)
+        XCTAssertTrue(state.isFailed(task.key))
+
+        XCTAssertFalse(state.beginUndo(for: task.key, at: date(19, 0, 0), calendar: calendar))
+        XCTAssertFalse(state.isFailed(task.key))
+    }
+
+    func testInFlightUndoFailureDoesNotRestoreExpiredCompletedRow() {
+        var state = TaskMutationState()
+        let task = task("undo-failure")
+        XCTAssertTrue(state.beginCompletion(for: task.key))
+        state.completionSucceeded(task, at: date(18, 23, 58))
+        XCTAssertTrue(state.beginUndo(for: task.key, at: date(18, 23, 59), calendar: calendar))
+
+        let midnight = date(19, 0, 0)
+        state.expireCompletedTasks(at: midnight, calendar: calendar)
+        XCTAssertTrue(state.undoRecords.isEmpty)
+        XCTAssertTrue(state.isInFlight(task.key))
+        state.undoFailed(task.key)
+
+        XCTAssertFalse(state.isInFlight(task.key))
+        XCTAssertFalse(state.canUndo(task.key))
+        XCTAssertFalse(state.isFailed(task.key), "A failed undo after its row expires cannot be retried")
+        XCTAssertFalse(state.beginUndo(for: task.key, at: midnight, calendar: calendar))
+    }
+}
+
 @MainActor
 final class WritebackRetryTests: XCTestCase {
     func testRefreshOnceThenRetrySucceeds() async throws {
