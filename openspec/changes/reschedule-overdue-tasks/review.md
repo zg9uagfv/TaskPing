@@ -42,10 +42,36 @@
 ## 范围扩展修订（全部未完成任务 Open + Overdue）
 
 - 状态：用户要求将日期与提醒时间编辑扩展至所有未完成任务（`Open` 今日待办 + `Overdue` 逾期未完成，`Completed` 仍只保留撤销完成），并确认在当前活动 change 上修订。已更新四项规划材料并通过 `openspec validate reschedule-overdue-tasks --type change --strict --no-interactive`（退出码 0）。
-- 候选基线：`28651c7`（已推送至 `origin/zg9uagfv/run-app`）。
-- 审批①（修订版）：待审。尚未修改测试或业务代码。
+- 候选基线：`28651c7`（已推送至 `origin/zg9uagfv/run-app`），修订规格提交 `8f63ddc`。
+- 审批①（修订版）：已通过。2026-12-18 用户在本会话中回复“通过”确认以下四个修订版规划文件（与 `8f63ddc` 一致）；注：审批证据为聊天确认，无外部审批系统。
 - 修订版规格摘要（SHA-256）：
   - `proposal.md` `a31a09e40a60e4168a80256ed46f157af3fe61f471820c4748380d4c48550305`
   - `design.md` `1b5c38185a962f41e755c1d571f4ad6a8885c302c719e23fe92847dcbede3104`
   - `tasks.md` `3124ec7b34eee1ab6640e51388d7b13f239906e7b74454b24d668a27c7916733`
   - `specs/overdue-task-rescheduling/spec.md` `9716c0687c6eb11f89086718baa66f9c2d538ef8076e1aa076994751aac415c4`
+
+### 范围扩展实现、独立评审与最终验证（2026-12-18）
+
+- 路由说明：本机 OpenCode 为 `v2.0.20`，未配置 `local-qwen4-35b-a3b/Qwen4-35B-A3B` 私网端点；按 `docs/agents/workflow.md` / `setup.md` 回退顺序由 agy 执行测试准备与实现，不向未授权云端免费模型外发代码，并由未参与实现的独立评审者（Codex 只读审查 + agy 独立 `pro` 只读子 Agent）分别审查。
+- 测试准备与冻结（4.2）：
+  - 先在 `ContentView.swift` 提取无行为变化的 `ContentView.taskListSections(tasks:undoableTasks:on:language:)` 编译接口，在 `Tests/TaskPingTests/OverdueReschedulingTests.swift` 新增 5 项回归测试（Open+Overdue 可改期且 Completed 不可改期、今日任务同日改时间留在 Open 并更新调度、今日任务改未来消失并在未来日期调度、今日任务改过去移入 Overdue 且不触发今日提醒、`FailureKind` 区分 `.reschedule` 与 `.status`）。
+  - 初始有效 Red：`swift test --scratch-path /private/tmp/taskping-reschedule-all-swiftpm` 执行 42 项、0 警告、仅 `testTaskListSectionsOfferReschedulingForOpenAndOverdueOnly` 按预期失败（`Open` 的 `allowsRescheduling` 为 `false`），日志 `/private/tmp/taskping-reschedule-all-red.log`；首版冻结 SHA-256 `Tests/TaskPingTests/OverdueReschedulingTests.swift` `f532ae3668b9c3ec6e7b5b183036aacc08f7c0fe50020db97b06615c2eb16f7a`。
+- 实现与首轮独立评审（4.3 / 4.4）：
+  - `ContentView.swift` 为 `.open` 分组启用 `allowsRescheduling: true`（保持 `.overdue` 为 `true`、`.completed` 为 `false`），并将私有编辑器重命名为 `TaskRescheduleEditor`。首轮 `swift test` 与 `xcodebuild test`（`/private/tmp/taskping-reschedule-all-tests.xcresult`）均通过 42/42。
+  - Codex 独立只读审查（日志 `/private/tmp/taskping-reschedule-all-codex-review.log`）返回 **Approved**，0 个 `Act On`，提出 2 项 `Consider`（补充各分组任务成员断言及 `GoogleOAuthClient`/原生编辑器覆盖）。
+  - agy 独立只读子 Agent（conversation `1931e077-2855-4fe5-941c-1f9d7ef518c3`，`pro`）返回 **Changes Requested**，发现 1 项 `Act On` 缺陷：`GoogleOAuthClient.rescheduleTask` 与 `write` 仅捕获 `GoogleTasksWritebackError.unauthorized`，未捕获令牌刷新被撤销（HTTP 400/401）时 `refreshAccessToken` 抛出的 `GoogleOAuthError.authorizationDenied`，且 `refreshAccessToken` 未清零 `hasStoredSession`，导致授权失效后 `signInContent` 隐藏重新登录按钮。
+- 缺陷修复、受控测试修订与独立复核：
+  - 按受控修订流程在不弱化任何既有测试的前提下补充 3 项回归用例及分组任务成员断言，先复现 `testAuthorizationDeniedDuringRescheduleOrStatusWriteExposesSignIn` 的有效 Red（45 项中 1 项/6 断言失败，日志 `/private/tmp/taskping-reschedule-all-auth-red.log`），再冻结新版 `Tests/TaskPingTests/OverdueReschedulingTests.swift`（SHA-256 `5332b00ab0586471e0aa128fa93601f3bf675a4bcc4e0efce57caaae55d39508`）。测试保护为流程约束，未形成强制隔离。
+  - 修复 `TaskPing/GoogleOAuth.swift`：`requiresReauthentication(for:)` 统一识别 `GoogleTasksWritebackError.unauthorized` 与 `GoogleOAuthError.authorizationDenied`，`handleRescheduleError` / `handleStatusWriteError` 重置 `isSignedIn = false`、`hasStoredSession = false` 并提示 `"Authorization expired. Sign in again."`；`refreshAccessToken` 在 400/401 删除 Keychain 时同步清空 `accessToken` 与 `hasStoredSession`。同步为 `ContentView.TaskListSection` 增加显式 `Sendable` 并为 `TaskRow` 的 `Retry` 标签补充 `.fixedSize()`。
+  - agy 独立评审子 Agent（`1931e077-2855-4fe5-941c-1f9d7ef518c3`）复核最终代码与测试，确认 `Act On` 缺陷已修复（Fixed），无新增回归，结论更新为 **Approved**（0 `Act On`）。
+- 最终候选与验证证据（基于 `8f63ddc` 的未提交工作树，源码+测试差异 SHA-256 `22858c8f8e069834017b775a8194d20ef7bbba90e03c3a5b587ed45a03ced7c7`）：
+  - `TaskPing/ContentView.swift` `f8313371839b9892c73bff6c179d53009dcb545a4e83b8a1aa1e0e6e84b2522b`
+  - `TaskPing/GoogleOAuth.swift` `1eea15facd5c5d5577fd98d311d44530cfa1bf8e24838be7432446e0a6506374`
+  - `Tests/TaskPingTests/OverdueReschedulingTests.swift` `5332b00ab0586471e0aa128fa93601f3bf675a4bcc4e0efce57caaae55d39508`
+  - `Tests/TaskPingTests/TaskPingTests.swift` `9cae888549e057ef78db375c16b922b23ce65e4b1255027983bfbde6b455c555`（未改动）
+  - `Package.swift` `8ada1970f24f53452634d219cc291d8c3c2025fd94b04ab54a1c0061eeca7c65`（未改动）
+  - `TaskPing.xcodeproj/project.pbxproj` `20d0f06ea3e55bda2a8960d4cff71bfdec7920f99e32c1cd0634e20321fa8474`（未改动）
+  - `swift test --scratch-path /private/tmp/taskping-reschedule-all-swiftpm`：退出码 0，45/45 通过（日志 `/private/tmp/taskping-reschedule-all-final-swift.log`）。
+  - `xcodebuild -quiet -project TaskPing.xcodeproj -scheme TaskPing -configuration Debug -destination 'platform=macOS' -derivedDataPath /private/tmp/taskping-reschedule-all-xcode -resultBundlePath /private/tmp/taskping-reschedule-all-final.xcresult CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO test`：退出码 0，xcresult 确认 45/45 通过、0 失败、0 跳过、0 运行时警告（日志 `/private/tmp/taskping-reschedule-all-final-xcode.log`）。
+  - `openspec validate reschedule-overdue-tasks --type change --strict --no-interactive`、`plutil -lint TaskPing/zh-Hans.lproj/Localizable.strings TaskPing/Resources/Info.plist`、`git diff --check` 均退出码 0。
+- 剩余与未验证范围：`3.2` 真实隔离 Google 账号 API 写回与实机提醒验证尚未执行；最终人审③、主规格归档、Git 提交与推送均待明确授权。

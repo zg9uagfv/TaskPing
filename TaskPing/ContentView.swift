@@ -9,7 +9,7 @@ private struct TaskRow: View {
     let complete: () -> Void
     let undo: () -> Void
     let showDetails: () -> Void
-    /// Non-nil only for overdue rows, which offer date and reminder editing.
+    /// Non-nil for incomplete rows (`Open` and `Overdue`), which offer date and reminder editing.
     let reschedule: ((GoogleTasksPage.Item) -> Void)?
 
     var body: some View {
@@ -58,6 +58,7 @@ private struct TaskRow: View {
                         Label(language.text("Retry"), systemImage: "exclamationmark.circle")
                             .font(.caption)
                             .foregroundStyle(Color(nsColor: .systemOrange))
+                            .fixedSize()
                     } else {
                         Image(systemName: "calendar")
                             .font(.system(size: 14))
@@ -92,10 +93,45 @@ private struct TaskRow: View {
 }
 
 struct ContentView: View {
-    private struct TaskListSection {
+    struct TaskListSection: Sendable {
+        enum Kind: Equatable, Sendable {
+            case open
+            case overdue
+            case completed
+        }
+
+        let kind: Kind
         let title: String
         let tasks: [GoogleTasksPage.Item]
-        let isOverdue: Bool
+        let allowsRescheduling: Bool
+    }
+
+    nonisolated static func taskListSections(
+        tasks: [GoogleTasksPage.Item],
+        undoableTasks: [GoogleTasksPage.Item],
+        on day: DateComponents,
+        language: TaskPingLanguage
+    ) -> [TaskListSection] {
+        [
+            TaskListSection(
+                kind: .open,
+                title: language.text("Open"),
+                tasks: tasks.filter { $0.dueGroup(on: day) == .today },
+                allowsRescheduling: true
+            ),
+            TaskListSection(
+                kind: .overdue,
+                title: language.text("Overdue"),
+                tasks: tasks.filter { $0.dueGroup(on: day) == .overdue },
+                allowsRescheduling: true
+            ),
+            TaskListSection(
+                kind: .completed,
+                title: language.text("Completed"),
+                tasks: undoableTasks,
+                allowsRescheduling: false
+            )
+        ].filter { !$0.tasks.isEmpty }
     }
 
     @ObservedObject var account: GoogleOAuthClient
@@ -195,7 +231,7 @@ struct ContentView: View {
             .keyboardShortcut(.cancelAction)
             .disabled(account.mutation.isInFlight(task.key))
 
-            OverdueRescheduleEditor(
+            TaskRescheduleEditor(
                 task: task,
                 palette: palette,
                 save: { request in
@@ -293,11 +329,12 @@ struct ContentView: View {
     @ViewBuilder
     private var taskContent: some View {
         let today = Calendar.current.dateComponents([.year, .month, .day], from: .now)
-        let sections = [
-            TaskListSection(title: language.text("Open"), tasks: account.tasks.filter { $0.dueGroup(on: today) == .today }, isOverdue: false),
-            TaskListSection(title: language.text("Overdue"), tasks: account.tasks.filter { $0.dueGroup(on: today) == .overdue }, isOverdue: true),
-            TaskListSection(title: language.text("Completed"), tasks: account.undoableTasks, isOverdue: false)
-        ].filter { !$0.tasks.isEmpty }
+        let sections = Self.taskListSections(
+            tasks: account.tasks,
+            undoableTasks: account.undoableTasks,
+            on: today,
+            language: language
+        )
 
         if sections.isEmpty {
             HStack(spacing: 12) {
@@ -401,7 +438,12 @@ struct ContentView: View {
         return VStack(alignment: .leading, spacing: 14) {
             ForEach(visible.indices, id: \.self) { index in
                 let entry = visible[index]
-                taskSection(entry.section.title, tasks: entry.rows, total: entry.section.tasks.count, isOverdue: entry.section.isOverdue)
+                taskSection(
+                    entry.section.title,
+                    tasks: entry.rows,
+                    total: entry.section.tasks.count,
+                    allowsRescheduling: entry.section.allowsRescheduling
+                )
             }
         }
     }
@@ -410,7 +452,7 @@ struct ContentView: View {
         _ title: String,
         tasks: ArraySlice<GoogleTasksPage.Item>,
         total: Int,
-        isOverdue: Bool
+        allowsRescheduling: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -439,7 +481,7 @@ struct ContentView: View {
                         complete: { Task { await account.completeTask(task) } },
                         undo: { Task { await account.undoCompletion(task) } },
                         showDetails: { selectedTaskKey = task.key },
-                        reschedule: isOverdue ? { task in rescheduleKey = task.key } : nil
+                        reschedule: allowsRescheduling ? { task in rescheduleKey = task.key } : nil
                     )
                 }
             }
@@ -490,10 +532,10 @@ struct ContentView: View {
     }
 }
 
-/// Date and optional reminder time editor for one overdue task. The original
+/// Date and optional reminder time editor for one incomplete task. The original
 /// row stays unchanged until Google confirms; a rejected save keeps the editor
 /// open so the user can retry.
-private struct OverdueRescheduleEditor: View {
+private struct TaskRescheduleEditor: View {
     let task: GoogleTasksPage.Item
     let palette: TaskPingTheme.Palette
     let save: @MainActor (TaskRescheduleRequest) async -> Bool

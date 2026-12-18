@@ -350,6 +350,13 @@ final class GoogleOAuthClient: ObservableObject {
         status = hasStoredSession ? "Ready to load tasks" : "Not connected"
     }
 
+    init(testingSignedIn: Bool, tasks: [GoogleTasksPage.Item] = []) {
+        self.hasStoredSession = testingSignedIn
+        self.isSignedIn = testingSignedIn
+        self.tasks = tasks
+        self.status = testingSignedIn ? .upToDate : "Not connected"
+    }
+
     func signIn() async {
         if let url = pendingAuthorizationURL {
             status = NSWorkspace.shared.open(url)
@@ -456,17 +463,32 @@ final class GoogleOAuthClient: ObservableObject {
             mutation.rescheduleSucceeded(key)
             status = "Task rescheduled"
             return true
-        } catch GoogleTasksWritebackError.unauthorized {
+        } catch {
+            handleRescheduleError(error, for: key)
+            return false
+        }
+    }
+
+    func handleRescheduleError(_ error: Error, for key: GoogleTaskKey) {
+        if Self.requiresReauthentication(for: error) {
             mutation.rescheduleFailed(key)
             status = .message("Authorization expired. Sign in again.")
             isSignedIn = false
             hasStoredSession = false
-            return false
-        } catch {
+        } else {
             mutation.rescheduleFailed(key)
             status = .message("Could not update task. Retry.")
-            return false
         }
+    }
+
+    static func requiresReauthentication(for error: Error) -> Bool {
+        if let writebackError = error as? GoogleTasksWritebackError, writebackError == .unauthorized {
+            return true
+        }
+        if case GoogleOAuthError.authorizationDenied = error {
+            return true
+        }
+        return false
     }
 
     func undoCompletion(_ task: GoogleTasksPage.Item) async {
@@ -506,11 +528,17 @@ final class GoogleOAuthClient: ObservableObject {
                 mutation.undoSucceeded(key)
                 self.status = "Completion undone"
             }
-        } catch GoogleTasksWritebackError.unauthorized {
+        } catch {
+            handleStatusWriteError(error, for: key, status: status)
+        }
+    }
+
+    func handleStatusWriteError(_ error: Error, for key: GoogleTaskKey, status: TaskWriteStatus) {
+        if Self.requiresReauthentication(for: error) {
             failWrite(key, status: status, message: "Authorization expired. Sign in again.")
             isSignedIn = false
             hasStoredSession = false
-        } catch {
+        } else {
             failWrite(key, status: status, message: "Could not update task. Retry.")
         }
     }
@@ -631,7 +659,9 @@ final class GoogleOAuthClient: ObservableObject {
             if (response as? HTTPURLResponse)?.statusCode == 400 || (response as? HTTPURLResponse)?.statusCode == 401 {
                 try? keychain.delete()
                 refreshToken = nil
+                accessToken = nil
                 isSignedIn = false
+                hasStoredSession = false
                 throw GoogleOAuthError.authorizationDenied
             }
             throw GoogleOAuthError.tokenEndpointRejected((response as? HTTPURLResponse)?.statusCode ?? -1)

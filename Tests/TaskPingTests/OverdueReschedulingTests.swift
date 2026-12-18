@@ -141,4 +141,195 @@ final class OverdueReschedulingTests: XCTestCase {
         XCTAssertTrue(state.isFailed(key))
         XCTAssertTrue(state.beginReschedule(for: key))
     }
+
+    private func todayTask(
+        id: String = "task-1",
+        title: String?,
+        notes: String? = nil,
+        listID: String = "list-1"
+    ) -> GoogleTasksPage.Item {
+        GoogleTasksPage.Item(
+            id: id, title: title, status: "needsAction",
+            due: "2026-12-18T00:00:00.000Z", notes: notes, listID: listID
+        )
+    }
+
+    func testTaskListSectionsOfferReschedulingForOpenAndOverdueOnly() {
+        let today = calendar.dateComponents([.year, .month, .day], from: date(18))
+        let openItem = todayTask(id: "open-1", title: "Today task 09:00")
+        let overdueItem = GoogleTasksPage.Item(
+            id: "overdue-1", title: "Overdue task", status: "needsAction",
+            due: "2026-12-17T00:00:00.000Z", listID: "list-1"
+        )
+        let completedItem = todayTask(id: "done-1", title: "Done task")
+
+        let sections = ContentView.taskListSections(
+            tasks: [openItem, overdueItem],
+            undoableTasks: [completedItem],
+            on: today,
+            language: .english
+        )
+
+        XCTAssertEqual(sections.map(\.kind), [.open, .overdue, .completed])
+        XCTAssertEqual(sections.first { $0.kind == .open }?.tasks.map(\.key), [openItem.key])
+        XCTAssertEqual(sections.first { $0.kind == .overdue }?.tasks.map(\.key), [overdueItem.key])
+        XCTAssertEqual(sections.first { $0.kind == .completed }?.tasks.map(\.key), [completedItem.key])
+        XCTAssertEqual(sections.first { $0.kind == .open }?.allowsRescheduling, true)
+        XCTAssertEqual(sections.first { $0.kind == .overdue }?.allowsRescheduling, true)
+        XCTAssertEqual(sections.first { $0.kind == .completed }?.allowsRescheduling, false)
+    }
+
+    func testRescheduleTodayTaskSameDayUpdatesReminderTimeAndStaysOpen() async throws {
+        let task = todayTask(title: "站会 09:00", notes: "Daily sync")
+        let today = calendar.dateComponents([.year, .month, .day], from: date(18))
+        var schedule = TaskReminderSchedule()
+        XCTAssertEqual(
+            schedule.dueTasks([task], at: date(18, 9, 0), includeFallback: false, calendar: calendar).tagged.map(\.key),
+            [task.key]
+        )
+
+        let (body, result) = try await save(
+            task, date: date(18, 10, 0), reminderMinute: 15 * 60 + 30,
+            confirmed: [
+                "id": "task-1", "status": "needsAction",
+                "title": "站会 15:30", "notes": "Daily sync",
+                "due": "2026-12-18T00:00:00.000Z"
+            ]
+        )
+
+        XCTAssertEqual(body, ["due": "2026-12-18T00:00:00.000Z", "title": "站会 15:30"])
+        XCTAssertEqual(result.dueGroup(on: today), .today)
+        XCTAssertTrue(schedule.dueTasks([result], at: date(18, 15, 29), includeFallback: false, calendar: calendar).tagged.isEmpty)
+        XCTAssertEqual(
+            schedule.dueTasks([result], at: date(18, 15, 30), includeFallback: false, calendar: calendar).tagged.map(\.key),
+            [task.key]
+        )
+    }
+
+    func testRescheduleTodayTaskToFutureRemovesFromTodayAndSchedulesOnFutureDate() async throws {
+        let task = todayTask(title: "周报 11:00")
+        let today = calendar.dateComponents([.year, .month, .day], from: date(18))
+
+        let (body, result) = try await save(
+            task, date: date(20), reminderMinute: 10 * 60 + 15,
+            confirmed: [
+                "id": "task-1", "status": "needsAction",
+                "title": "周报 10:15", "due": "2026-12-20T00:00:00.000Z"
+            ]
+        )
+
+        XCTAssertEqual(body, ["due": "2026-12-20T00:00:00.000Z", "title": "周报 10:15"])
+        XCTAssertEqual(result.status, "needsAction")
+        XCTAssertNil(result.dueGroup(on: today))
+        var schedule = TaskReminderSchedule()
+        let todayDue = schedule.dueTasks([result], at: date(18, 20, 0), includeFallback: true, calendar: calendar)
+        XCTAssertTrue(todayDue.tagged.isEmpty)
+        XCTAssertTrue(todayDue.fallback.isEmpty)
+        XCTAssertEqual(
+            schedule.dueTasks([result], at: date(20, 10, 15), includeFallback: false, calendar: calendar).tagged.map(\.key),
+            [task.key]
+        )
+    }
+
+    func testRescheduleTodayTaskToPastMovesToOverdueAndExcludesFromTodayReminders() async throws {
+        let task = todayTask(title: "复盘 14:30", notes: "Keep notes")
+        let today = calendar.dateComponents([.year, .month, .day], from: date(18))
+
+        let (body, result) = try await save(
+            task, date: date(17), reminderMinute: nil,
+            confirmed: [
+                "id": "task-1", "status": "needsAction",
+                "title": "复盘 14:30", "notes": "Keep notes",
+                "due": "2026-12-17T00:00:00.000Z"
+            ]
+        )
+
+        XCTAssertEqual(body, ["due": "2026-12-17T00:00:00.000Z"])
+        XCTAssertEqual(result.dueGroup(on: today), .overdue)
+        var schedule = TaskReminderSchedule()
+        let todayDue = schedule.dueTasks([result], at: date(18, 14, 30), includeFallback: true, calendar: calendar)
+        XCTAssertTrue(todayDue.tagged.isEmpty)
+        XCTAssertTrue(todayDue.fallback.isEmpty)
+    }
+
+    func testFailureKindDistinguishesRescheduleFromStatusMutations() {
+        var state = TaskMutationState()
+        let item = todayTask(title: "交报告")
+        let key = item.key
+
+        XCTAssertTrue(state.beginReschedule(for: key))
+        state.rescheduleFailed(key)
+        XCTAssertTrue(state.isFailed(key))
+        XCTAssertEqual(state.failureKind(key), .reschedule)
+
+        XCTAssertTrue(state.beginCompletion(for: key))
+        XCTAssertNil(state.failureKind(key))
+        state.completionFailed(key)
+        XCTAssertTrue(state.isFailed(key))
+        XCTAssertEqual(state.failureKind(key), .status)
+
+        XCTAssertTrue(state.beginCompletion(for: key))
+        state.completionSucceeded(item, at: date(18, 10, 0))
+        XCTAssertNil(state.failureKind(key))
+        XCTAssertTrue(state.beginUndo(for: key, at: date(18, 10, 5), calendar: calendar))
+        state.undoFailed(key)
+        XCTAssertTrue(state.isFailed(key))
+        XCTAssertEqual(state.failureKind(key), .status)
+    }
+
+    func testUnchangedReminderTagOmitsTitleAndNotesFromPatch() async throws {
+        let task = todayTask(title: "站会 09:00", notes: "Keep notes")
+        let (body, result) = try await save(
+            task, date: date(19), reminderMinute: 9 * 60,
+            confirmed: [
+                "id": "task-1", "status": "needsAction",
+                "title": "站会 09:00", "notes": "Keep notes",
+                "due": "2026-12-19T00:00:00.000Z"
+            ]
+        )
+
+        XCTAssertEqual(body, ["due": "2026-12-19T00:00:00.000Z"])
+        XCTAssertEqual(result.title, task.title)
+        XCTAssertEqual(result.notes, task.notes)
+    }
+
+    func testAddingTagToUntaggedTodayTaskAfterFallbackSchedulesTaggedReminderAndSkipsEveningFallback() async throws {
+        let untagged = todayTask(title: "报销单")
+        var schedule = TaskReminderSchedule()
+        let morning = schedule.dueTasks([untagged], at: date(18, 9, 0), includeFallback: true, calendar: calendar)
+        XCTAssertEqual(morning.fallback.map(\.key), [untagged.key])
+
+        let (_, tagged) = try await save(
+            untagged, date: date(18, 10, 0), reminderMinute: 14 * 60 + 30,
+            confirmed: [
+                "id": "task-1", "status": "needsAction",
+                "title": "报销单 14:30", "due": "2026-12-18T00:00:00.000Z"
+            ]
+        )
+
+        let atTag = schedule.dueTasks([tagged], at: date(18, 14, 30), includeFallback: false, calendar: calendar)
+        XCTAssertEqual(atTag.tagged.map(\.key), [untagged.key])
+        let evening = schedule.dueTasks([tagged], at: date(18, 20, 0), includeFallback: true, calendar: calendar)
+        XCTAssertTrue(evening.tagged.isEmpty)
+        XCTAssertTrue(evening.fallback.isEmpty)
+    }
+
+    @MainActor
+    func testAuthorizationDeniedDuringRescheduleOrStatusWriteExposesSignIn() {
+        let item = todayTask(title: "交报告 09:00")
+
+        let rescheduleClient = GoogleOAuthClient(testingSignedIn: true, tasks: [item])
+        rescheduleClient.handleRescheduleError(GoogleOAuthError.authorizationDenied, for: item.key)
+        XCTAssertFalse(rescheduleClient.isSignedIn)
+        XCTAssertFalse(rescheduleClient.hasStoredSession)
+        XCTAssertEqual(rescheduleClient.mutation.failureKind(item.key), .reschedule)
+        XCTAssertEqual(rescheduleClient.status.text(in: .english), "Authorization expired. Sign in again.")
+
+        let statusClient = GoogleOAuthClient(testingSignedIn: true, tasks: [item])
+        statusClient.handleStatusWriteError(GoogleOAuthError.authorizationDenied, for: item.key, status: .completed)
+        XCTAssertFalse(statusClient.isSignedIn)
+        XCTAssertFalse(statusClient.hasStoredSession)
+        XCTAssertEqual(statusClient.mutation.failureKind(item.key), .status)
+        XCTAssertEqual(statusClient.status.text(in: .english), "Authorization expired. Sign in again.")
+    }
 }
