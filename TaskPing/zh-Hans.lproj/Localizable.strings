@@ -54,6 +54,9 @@
 "TaskPing reminder" = "TaskPing 提醒";
 "This is a reminder preview." = "这是一条提醒预览。";
 "OK" = "好";
+"About" = "关于";
+"Version" = "版本";
+"Unknown" = "未知";
 
 "Not connected" = "尚未连接 Google Tasks";
 "Ready to load tasks" = "可以加载任务";

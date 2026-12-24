@@ -15,7 +15,7 @@ enum SettingsWindow {
     static func show() {
         if panel == nil {
             let screenHeight = NSScreen.main?.visibleFrame.height ?? 720
-            let size = NSSize(width: 430, height: min(575, screenHeight - 48))
+            let size = NSSize(width: 430, height: min(645, screenHeight - 48))
             // A nonactivating panel can take keyboard focus from a menu-bar
             // click without waiting for the accessory app to activate.
             let settingsPanel = NSPanel(

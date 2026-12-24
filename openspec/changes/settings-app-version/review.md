@@ -1,0 +1,24 @@
+# Review
+
+- 范围：`settings-app-version`；提案、规格与任务见 `openspec/changes/settings-app-version/`。
+- 状态：业务实现、自动化验证与本地运行态检查已完成；用户于 2026-12-24 明确授权提交并推送至 `origin/main`。
+- 候选：基于提交 `12d3c84` 的改动（即将提交）：
+  - `TaskPing/TaskPingSettings.swift` (`f766f5cfacd8e9136f4b39d321a51dff969c388c2a389f9edeb618a571cd276d`)
+  - `TaskPing/SettingsWindow.swift` (`dcb7b4b84b0c5e0195d9b3697cfb9f89ab1cd7bdc3e14a454a2adcf7c9b387b2`)
+  - `TaskPing/Resources/Info.plist` (`c01b769bcab8712d55f540e6d0de5f031f33933aea46a91569d92648aa46b9a2`)
+  - `TaskPing/zh-Hans.lproj/Localizable.strings` (`9407b26247707616157102fd5006a2b6f0ea1916c6ea6d7f269a52f03341b642`)
+  - `TaskPing.xcodeproj/project.pbxproj` (`a593a50a2dd734120a109e278f373756223bac051c08334bf297377f9714cc47`)
+  - `Tests/TaskPingTests/TaskPingTests.swift` (`5b335c8a60c585f1dcaebdd71abe1b600e66b040dbe5397da80f19e6afaea4b7`)
+- 验证：
+  - Red 基线：`swift test --filter AppVersionTests` 退出码 `1`（执行 4 项测试，9 处断言失败，0 意外错误）。
+  - `plutil -lint TaskPing/Resources/Info.plist` 退出码 `0`（OK）。
+  - `swift test` 退出码 `0`（全量通过）。
+  - `xcodebuild -project TaskPing.xcodeproj -scheme TaskPing -configuration Debug -derivedDataPath .build-cache/build CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO test` 退出码 `0`（50 项测试全部通过，含真实 `.app` Bundle 校验 `0.2.0 (1)`；结果：`.build-cache/build/Logs/Test/Test-TaskPing-2026.12.24_14-40-36--0500.xcresult`）。
+  - 产物核对：`plutil -extract CFBundleShortVersionString / CFBundleVersion raw .build-cache/build/Build/Products/Debug/TaskPing.app/Contents/Info.plist` 分别输出 `0.2.0` 与 `1`。
+  - `openspec validate settings-app-version --type change --strict --no-interactive` 与 `git diff --check` 均退出码 `0`。
+  - 运行态检查：已启动 `.build-cache/build/Build/Products/Debug/TaskPing.app` 供用户检查，随后用户指示推送至 `origin/main`。
+- 审查与审批：
+  - 审批①（规格）：已通过，用户于 2026-12-24 确认（“yes, version:0.2.0 is good.”），规格 SHA-256：`27b2175e22822e484c4a0903bccab9d3f86b5ce2313eb4b2663342192a53e4fb`。
+  - 审批②（测试）：流程约束，未形成强制隔离；用户检查后直接放行提交推送。
+  - 审批③（最终交付）：用户于 2026-12-24 实机检查后明确授权推送 `origin/main`。
+  - 独立审查：未单独执行（本轮由同一 Agent 实现与自测）。

@@ -19,6 +19,33 @@ enum TaskPingPreferences {
     }
 }
 
+enum TaskPingAppVersion {
+    static func displayString(
+        from infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
+        language: TaskPingLanguage = .english
+    ) -> String {
+        let shortVersion = trimmedString(infoDictionary?["CFBundleShortVersionString"])
+        let buildVersion = trimmedString(infoDictionary?["CFBundleVersion"])
+
+        switch (shortVersion, buildVersion) {
+        case let (short?, build?):
+            return "\(short) (\(build))"
+        case let (short?, nil):
+            return short
+        case let (nil, build?):
+            return build
+        case (nil, nil):
+            return language.text("Unknown")
+        }
+    }
+
+    private static func trimmedString(_ value: Any?) -> String? {
+        guard let text = value as? String else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 enum ReminderStyle: String, CaseIterable, Identifiable {
     case sound
     case popup
@@ -136,6 +163,14 @@ struct TaskPingSettingsView: View {
                 Text(language.text("Enter 5–20. The expanded list also fits the available screen height."))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section(language.text("About")) {
+                LabeledContent(language.text("Version")) {
+                    Text(TaskPingAppVersion.displayString(language: language))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
             }
         }
         .formStyle(.grouped)

@@ -12,6 +12,55 @@ final class PageSizeInputTests: XCTestCase {
     }
 }
 
+final class AppVersionTests: XCTestCase {
+    func testFormatsMarketingVersionAndBuildNumber() {
+        let info: [String: Any] = [
+            "CFBundleShortVersionString": "0.2.0",
+            "CFBundleVersion": "1"
+        ]
+        XCTAssertEqual(TaskPingAppVersion.displayString(from: info), "0.2.0 (1)")
+    }
+
+    func testFormatsMarketingVersionWithoutBuildNumber() {
+        XCTAssertEqual(
+            TaskPingAppVersion.displayString(from: ["CFBundleShortVersionString": "0.2.0"]),
+            "0.2.0"
+        )
+        XCTAssertEqual(
+            TaskPingAppVersion.displayString(from: [
+                "CFBundleShortVersionString": " 0.2.0 ",
+                "CFBundleVersion": "   "
+            ]),
+            "0.2.0"
+        )
+    }
+
+    func testFallsBackToLocalizedUnknownWhenMetadataMissing() {
+        XCTAssertEqual(TaskPingAppVersion.displayString(from: nil, language: .english), "Unknown")
+        XCTAssertEqual(TaskPingAppVersion.displayString(from: [:], language: .simplifiedChinese), "未知")
+        XCTAssertEqual(
+            TaskPingAppVersion.displayString(
+                from: ["CFBundleShortVersionString": " ", "CFBundleVersion": "\n"],
+                language: .simplifiedChinese
+            ),
+            "未知"
+        )
+    }
+
+    func testLocalizesAboutSectionStringsInChinese() {
+        let chinese = TaskPingLanguage.simplifiedChinese
+        XCTAssertEqual(chinese.text("About"), "关于")
+        XCTAssertEqual(chinese.text("Version"), "版本")
+        XCTAssertEqual(chinese.text("Unknown"), "未知")
+    }
+
+    #if !SWIFT_PACKAGE
+    func testAppBundleProvidesConfiguredVersion() {
+        XCTAssertEqual(TaskPingAppVersion.displayString(from: Bundle.main.infoDictionary), "0.2.0 (1)")
+    }
+    #endif
+}
+
 final class ThemePreferencesTests: XCTestCase {
     func testThemeRestoresFromUserDefaultsAndFallsBackToSystem() throws {
         let suiteName = "TaskPingThemeTests.\(UUID().uuidString)"

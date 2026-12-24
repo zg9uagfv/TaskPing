@@ -14,6 +14,10 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GoogleOAuthClientID</key>
 	<string>643714596150-n0ao9u7u1dfkd5bbgb136o9ouj948sdd.apps.googleusercontent.com</string>
 	<key>LSMinimumSystemVersion</key>
